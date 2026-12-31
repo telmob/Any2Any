@@ -651,6 +651,16 @@ def bookmark_block_url(block):
     return None
 
 
+def bookmark_block_ref(block):
+    """Source object a bookmark block points at, if the block carries one."""
+    for container in (block, block.get('bookmark'), block.get('fields'), block.get('data')):
+        if not isinstance(container,dict):continue
+        for field in ('object_id','objectId','target_object_id','targetObjectId'):
+            ref=container.get(field)
+            if isinstance(ref,str) and ref.strip():return ref.strip()
+    return None
+
+
 def bookmark_block_title(block, names, fallback):
     # Anytype's embedded bookmark block often lacks a title, but points at
     # an object whose name is returned by the space inventory.
@@ -775,10 +785,17 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
                 issues.add('Lien vers un objet non importé')
                 lines.append(notice('notice.link_not_rebuilt',name=name))
         elif typ == 'bookmark':
-            issues.add('Bookmark enrichi non reproduit')
+            # An Anytype bookmark block renders an *object*. Linking that object
+            # keeps the card and the backlink; the bare web URL loses both.
             url = bookmark_block_url(block) or ''
-            title=bookmark_block_title(block,names,url)
-            lines.append(titled_link(title,url) if url else notice('notice.bookmark_no_url'))
+            ref = bookmark_block_ref(block)
+            title = bookmark_block_title(block,names,url)
+            uri = reference_link(ref, mapping, sid, names) if ref else None
+            if uri:
+                lines.append(titled_link(names.get(str(ref)) or title or url or ref, uri))
+            else:
+                issues.add('Bookmark enrichi non reproduit')
+                lines.append(titled_link(title,url) if url else notice('notice.bookmark_no_url'))
         elif typ in ('table_of_contents','tableOfContents'):
             issues.add('Table des matières non reproduite')
             lines.append(notice('notice.toc_dynamic'))
