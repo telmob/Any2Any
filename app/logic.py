@@ -112,12 +112,18 @@ def is_generic_type(typ):
     return str(typ.get('key', '')).casefold() in GENERIC_TYPES or str(typ.get('layout', '')).casefold() == 'note'
 
 
-def build_inventory(api, space_id, progress=None):
+def build_inventory(api, space_id, progress=None, include_hidden=False):
     say = progress or (lambda x: None)
     say('Lecture des objets et des types de l’espace…')
-    all_objects = [o for o in api.objects(space_id) if not is_conversation(o)]
+    # Hidden objects are read so the selection screen can count them honestly;
+    # whether they are written is the plan's call, not the reader's.
+    rows = api.objects(space_id, include_hidden=True) if include_hidden else api.objects(space_id)
+    all_objects = [o for o in rows if not is_conversation(o)]
     types_list = [t for t in api.types(space_id) if not is_conversation(t)]
-    collections = sorted((x for x in all_objects if is_collection(x)), key=lambda x: x['name'].casefold())
+    # An archived collection stays out of the destination: it is a place, and a
+    # place read from the bin would be reborn as a live one.
+    collections = sorted((x for x in all_objects if is_collection(x) and not x.get('state')),
+                         key=lambda x: x['name'].casefold())
     members = {}
     claimed = set()
     for i, col in enumerate(collections, 1):
@@ -165,7 +171,9 @@ def build_inventory(api, space_id, progress=None):
     return {'all': all_objects, 'collections': collections, 'members': members,
             'types': groups, 'objects': objects, 'standalone': standalone,
             'stats': {'total': len(all_objects), 'collections': len(collections),
-                      'types': len(groups), 'standalone': len(standalone)}}
+                      'types': len(groups), 'standalone': len(standalone),
+                      'archived': len([x for x in all_objects if x.get('state') == 'archived']),
+                      'bin': len([x for x in all_objects if x.get('state') == 'bin'])}}
 
 
 def summary_inventory(inventory):
@@ -232,6 +240,10 @@ def fidelity_notes(plan):
         yield 'FIDÉLITÉ : les types de la source seront recréés dans Anytwo et chaque objet naîtra avec le sien.'
     else:
         yield 'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).'
+    if plan.get('import_archived', True):
+        yield 'FIDÉLITÉ : les objets archivés et la corbeille de la source seront importés dans la corbeille Anytwo (restaurables en un clic).'
+    else:
+        yield 'FIDÉLITÉ : objets archivés et corbeille laissés de côté (option désactivée).'
 
 
 def simulate(anytype, inventory, plan):

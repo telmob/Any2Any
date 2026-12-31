@@ -356,7 +356,8 @@ class Handler(BaseHTTPRequestHandler):
                     inventory = demo_inventory(sid)
                 else:
                     s = STATE['settings']
-                    inventory = build_inventory(Anytype(s['anytype_port'], s['anytype_key']), sid)
+                    inventory = build_inventory(Anytype(s['anytype_port'], s['anytype_key']), sid,
+                                               include_hidden=True)
                 with LOCK:
                     STATE['inventories'][sid] = inventory
                 return self.response(summary_inventory(inventory))

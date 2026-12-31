@@ -58,6 +58,10 @@ KNOWN_UNSUPPORTED = {
     'bookmark': 'Bookmark enrichi',
 }
 FILE_TYPES = {'image', 'file', 'video', 'audio', 'pdf'}
+# The destination bin is a collection with a literal id, filed like any other.
+BIN_COLLECTION = 'bin'
+BIN_NOTICE = {'archived': 'Archivé à la source : placé dans la corbeille Anytwo',
+              'bin': 'Dans la corbeille à la source : placé dans la corbeille Anytwo'}
 
 # Once this many files have failed to arrive, the source is no longer serving
 # file content: stop paying the timeout for every remaining file.
@@ -367,6 +371,8 @@ def select_scope(inv, plan):
         for item in roots: reasons[item['id']] = ['Sélectionné individuellement']
     else:
         raise APIError('Sélection source manquante.')
+    if not plan.get('import_archived', True):
+        roots = [item for item in roots if not item.get('state')]
     unique = {}
     for item in roots: unique[item['id']] = item
     if target.get('space_mode') not in ('existing', 'create') or not target.get('space_name'):
@@ -376,7 +382,7 @@ def select_scope(inv, plan):
     return list(unique.values()), reasons, selected_cols
 
 
-def discover_documents(source, sid, inv, selected, reasons, follow, view_sources=None, check=lambda:None, progress=lambda message:None):
+def discover_documents(source, sid, inv, selected, reasons, follow, view_sources=None, check=lambda:None, progress=lambda message:None, keep_hidden=True):
     view_sources=view_sources or SourceViews(source,sid,inv)
     indexed = {item['id']:item for item in inv['all'] if not is_conversation(item)}
     # Also reference collection entities by name; they are not imported as pages.
@@ -393,6 +399,11 @@ def discover_documents(source, sid, inv, selected, reasons, follow, view_sources
             continue
         oid = obj['id']
         if oid in entries or oid in ignored: continue
+        if obj.get('state') and not keep_hidden:
+            # Archived with the option off: out of the selection and out of the
+            # links followed from it, so nothing drags it back in.
+            ignored.add(oid)
+            continue
         entries[oid] = obj
         if len(entries) == 1 or len(entries) % 25 == 0:
             progress(f'Lecture Anytype : {len(entries)} objet(s), {len(queue)} en attente…')
@@ -1784,7 +1795,7 @@ class Engine(ResumeSupport):
         if plan.get('mode') not in ('simple', None):
             raise APIError('Le mode synchronisation nécessite une gestion des mises à jour : il n’est pas activé dans cette version. Choisissez « Import simple ».')
         roots, reasons, selected_cols = select_scope(inv,plan)
-        entries, docs, read_errors = discover_documents(self.source,self.sid,inv,roots,reasons,bool(plan.get('follow_links')) and plan['selection']['kind']!='space',self.source_views, self.check, self.progress)
+        entries, docs, read_errors = discover_documents(self.source,self.sid,inv,roots,reasons,bool(plan.get('follow_links')) and plan['selection']['kind']!='space',self.source_views, self.check, self.progress, keep_hidden=bool(plan.get('import_archived', True)))
         if not docs and entries: raise APIError('Aucun document source lisible. Aucune écriture effectuée.')
         self.templates.discover(entries, docs, reasons, selected_cols)
         yield self.emit('message',message=f'Lecture de {len(docs)} objets source · {len(read_errors)} avertissement(s).')
@@ -1941,6 +1952,14 @@ class Engine(ResumeSupport):
                 if reused:
                     for cid in cols:
                         add_membership(self.target,self.dest_sid,self.mapping[oid],cid)
+                if obj.get('state'):
+                    # Archived at the source lands in the destination bin, one
+                    # click from restore, instead of being dropped on read.
+                    try:
+                        add_membership(self.target,self.dest_sid,self.mapping[oid],BIN_COLLECTION)
+                        self.results[oid]['issues'].add(BIN_NOTICE[obj['state']])
+                    except APIError as exc:
+                        self.warn(oid,f'Objet archivé non placé dans la corbeille : {exc}')
                 if oid in self._skip:
                     yield self.emit('message',message=f'Réutilisé : {obj["name"]}')
                     continue

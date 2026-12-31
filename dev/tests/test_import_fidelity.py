@@ -9,10 +9,11 @@ import unittest
 from unittest.mock import Mock, patch
 
 from anytype_templates import Templates
-from api_clients import FileUnavailable, local_binary
-from logic import fidelity_notes
-from migration import (UNAVAILABLE_FILES_GIVE_UP, Engine, bookmark_block_ref,
-                       clean_template_hints, render_blocks, replace_inline_links)
+from api_clients import Anytype, APIError, FileUnavailable, clean_items, local_binary
+from logic import build_inventory, fidelity_notes
+from migration import (BIN_COLLECTION, BIN_NOTICE, UNAVAILABLE_FILES_GIVE_UP, Engine,
+                       bookmark_block_ref, clean_template_hints, discover_documents,
+                       render_blocks, replace_inline_links, select_scope)
 
 
 class BookmarkBacklinkTests(unittest.TestCase):
@@ -300,18 +301,164 @@ class FidelityOptionsUiTests(unittest.TestCase):
             self.assertIn('"%s": [' % line, catalog)
 
     def test_the_dry_run_announces_what_the_options_will_do(self):
-        plan = {'clean_template_hints': False, 'blank_templates': True, 'mirror_types': False}
+        plan = {'clean_template_hints': False, 'blank_templates': True,
+                'mirror_types': False, 'import_archived': False}
         lines = [line for line in fidelity_notes(plan)]
         self.assertEqual(lines, [
             'FIDÉLITÉ : restes de template conservés tels quels (option désactivée).',
             'FIDÉLITÉ : un template vierge sera créé pour chaque type importé sans template source.',
-            'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).'])
+            'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).',
+            'FIDÉLITÉ : objets archivés et corbeille laissés de côté (option désactivée).'])
 
     def test_the_dry_run_defaults_to_the_engine_behaviour(self):
         lines = list(fidelity_notes({}))
         self.assertTrue(lines[0].endswith('retirés des corps importés.'))
         self.assertIn('template vierge sera créé', lines[1])
         self.assertIn('types de la source seront recréés', lines[2])
+        self.assertIn('importés dans la corbeille Anytwo', lines[3])
+
+
+class ArchivedAndBinTests(unittest.TestCase):
+    """Anytype hides the archive and the bin from every list endpoint.
+
+    Measured on the migrated space on 31 December 2026: 985 live objects,
+    `archived == false` answers 985 too, and `archived == true` answers 3.
+    The old reader dropped them twice over — the flags never even reached it.
+    """
+
+    def test_clean_items_tags_the_state_it_was_read_in(self):
+        rows = clean_items([{'id': 'a', 'name': 'Note', 'type': 'note', 'archived': True}],
+                           'archived')
+        self.assertEqual([(r['id'], r['state']) for r in rows], [('a', 'archived')])
+
+    def test_clean_items_without_a_state_still_drops_flagged_rows(self):
+        rows = clean_items([{'id': 'a', 'archived': True},
+                            {'id': 'b', 'is_deleted': True},
+                            {'id': 'c', 'name': 'Live'}])
+        self.assertEqual([r['id'] for r in rows], ['c'])
+        self.assertEqual(rows[0]['state'], '')
+
+    def test_hidden_objects_reads_one_pass_per_state(self):
+        calls = []
+
+        def fake(port, path, key, *, method='GET', body=None, max_pages=500):
+            calls.append((path, method, body))
+            prop = body['filters'][0]['property']
+            return [{'id': 'arch-1', 'name': 'Archivée', 'type': 'note'}] if prop == 'archived' \
+                else [{'id': 'bin-1', 'name': 'Jetée', 'type': 'note'}]
+
+        with patch('api_clients.paginated', fake):
+            rows = Anytype(31009, 'key').hidden_objects('space-1')
+        self.assertEqual([(r['id'], r['state']) for r in rows],
+                         [('arch-1', 'archived'), ('bin-1', 'bin')])
+        self.assertEqual([c[1] for c in calls], ['POST', 'POST'])
+        self.assertTrue(all(c[0].endswith('/v2/spaces/space-1/search') for c in calls))
+        self.assertEqual([c[2]['filters'][0]['property'] for c in calls],
+                         ['archived', 'is_deleted'])
+
+    def test_a_source_that_refuses_the_filter_does_not_break_the_import(self):
+        def fake(port, path, key, *, method='GET', body=None, max_pages=500):
+            raise APIError('Filtre inconnu', status=400)
+
+        with patch('api_clients.paginated', fake):
+            self.assertEqual(Anytype(31009, 'key').hidden_objects('space-1'), [])
+
+    def test_a_real_failure_is_still_raised(self):
+        def fake(port, path, key, *, method='GET', body=None, max_pages=500):
+            raise APIError('Anytype fermé', status=500)
+
+        with patch('api_clients.paginated', fake):
+            with self.assertRaises(APIError):
+                Anytype(31009, 'key').hidden_objects('space-1')
+
+    def test_objects_merges_the_hidden_passes_without_duplicating(self):
+        api = Anytype(31009, 'key')
+        live = [{'id': 'live-1', 'name': 'Vivante', 'type': 'note'}]
+        with patch('api_clients.paginated', lambda *a, **k: live):
+            with patch.object(Anytype, 'hidden_objects',
+                              lambda self, sid: [{'id': 'live-1', 'name': 'Vivante',
+                                                  'type': 'note', 'state': 'archived'},
+                                                 {'id': 'arch-1', 'name': 'Archivée',
+                                                  'type': 'note', 'state': 'archived'}]):
+                self.assertEqual([r['id'] for r in api.objects('space-1')], ['live-1'])
+                merged = api.objects('space-1', include_hidden=True)
+        self.assertEqual([(r['id'], r.get('state')) for r in merged],
+                         [('live-1', ''), ('arch-1', 'archived')])
+
+
+class HiddenInventoryTests(unittest.TestCase):
+    def inventory(self):
+        api = Mock()
+        api.objects.return_value = [
+            {'id': 'live', 'name': 'Vivante', 'type': 'note', 'layout': 'note', 'state': '', 'raw': {}},
+            {'id': 'arch', 'name': 'Archivée', 'type': 'note', 'layout': 'note',
+             'state': 'archived', 'raw': {}},
+            {'id': 'col', 'name': 'Collection archivée', 'type': 'collection',
+             'layout': 'collection', 'state': 'archived', 'raw': {}}]
+        api.types.return_value = [{'id': 'note', 'key': 'note', 'name': 'Note', 'layout': 'note'}]
+        api.members.return_value = []
+        return build_inventory(api, 'space-1', include_hidden=True), api
+
+    def test_an_archived_collection_is_not_recreated_in_the_destination(self):
+        inventory, _ = self.inventory()
+        self.assertEqual([c['id'] for c in inventory['collections']], [])
+
+    def test_the_counts_say_how_many_are_hidden(self):
+        inventory, _ = self.inventory()
+        self.assertEqual(inventory['stats']['archived'], 2)
+        self.assertEqual(inventory['stats']['bin'], 0)
+
+    def test_the_reader_is_asked_for_the_hidden_objects(self):
+        _, api = self.inventory()
+        api.objects.assert_called_once_with('space-1', include_hidden=True)
+
+    def test_an_import_screen_that_predates_the_option_reads_only_the_live_ones(self):
+        api = Mock()
+        api.objects.return_value = []
+        api.types.return_value = []
+        build_inventory(api, 'space-1')
+        api.objects.assert_called_once_with('space-1')
+
+
+class HiddenSelectionTests(unittest.TestCase):
+    def plan(self, **extra):
+        return {'selection': {'kind': 'space'}, 'source_space': {'id': 's', 'name': 'Telmo'},
+                'target': {'space_mode': 'create', 'space_name': 'Essai'}, **extra}
+
+    def scope(self, **extra):
+        inv = {'objects': [{'id': 'live', 'name': 'Vivante', 'state': ''},
+                           {'id': 'arch', 'name': 'Archivée', 'state': 'archived'}],
+               'collections': [], 'members': {}}
+        roots, _, _ = select_scope(inv, self.plan(**extra))
+        return [item['id'] for item in roots]
+
+    def test_archived_objects_travel_by_default(self):
+        self.assertEqual(sorted(self.scope()), ['arch', 'live'])
+
+    def test_the_option_off_leaves_them_at_the_source(self):
+        self.assertEqual(self.scope(import_archived=False), ['live'])
+
+    def test_a_hidden_object_is_not_followed_when_the_option_is_off(self):
+        views = Mock()
+        views.document.return_value = {'blocks': [], 'properties': {}}
+        views.items = {}
+        selected = [{'id': 'arch', 'name': 'Archivée', 'type': 'note', 'state': 'archived'}]
+        inv = {'all': selected}
+        entries, docs, _ = discover_documents(Mock(), 's', inv, selected, {}, True,
+                                             view_sources=views, keep_hidden=False)
+        self.assertEqual(entries, {})
+        self.assertEqual(docs, {})
+        views.document.assert_not_called()
+
+
+class BinFilingTests(unittest.TestCase):
+    """The destination bin is a collection with a literal id."""
+
+    def test_the_notice_names_the_state_the_object_came_in(self):
+        self.assertEqual(BIN_COLLECTION, 'bin')
+        self.assertIn('corbeille Anytwo', BIN_NOTICE['archived'])
+        self.assertIn('corbeille Anytwo', BIN_NOTICE['bin'])
+        self.assertIn('Archivé à la source', BIN_NOTICE['archived'])
 
 if __name__ == '__main__':
     unittest.main()

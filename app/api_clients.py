@@ -159,17 +159,27 @@ def is_one_to_one_space(row):
     return kind in ('one_to_one', 'one-to-one', 'direct_chat', 'direct', 'dm', 'private_chat')
 
 
-def clean_items(rows):
+# Source property -> the state it marks, for the hidden reading passes.
+HIDDEN_STATES = (('archived', 'archived'), ('is_deleted', 'bin'))
+
+
+def clean_items(rows, state=''):
+    """Normalize a list payload. `state` tags rows read from a hidden pass
+    ('archived' or 'bin'); without it the archived flags still filter, which
+    keeps every existing list endpoint behaving exactly as before."""
     result = []
     seen = set()
     for obj in rows:
         id_ = item_id(obj)
-        if not id_ or id_ in seen or obj.get('archived') or obj.get('is_deleted'):
+        if not id_ or id_ in seen:
+            continue
+        if not state and (obj.get('archived') or obj.get('is_deleted')):
             continue
         seen.add(id_)
         result.append({'id': id_, 'name': item_name(obj),
                        'type': type_key(obj),
                        'layout': obj.get('layout') or '',
+                       'state': state,
                        'raw': obj})
     return result
 
@@ -262,10 +272,41 @@ class Anytype:
         key = urllib.parse.quote(type_key, safe='')
         return self.request(f'/spaces/{sid}/types/{key}')
 
-    def objects(self, space_id):
+    def search(self, space_id, filters):
         sid = urllib.parse.quote(space_id, safe='')
-        rows = paginated(self.port, f'/v2/spaces/{sid}/objects', self.key)
-        return clean_items(rows)
+        return paginated(self.port, f'/v2/spaces/{sid}/search', self.key,
+                         method='POST', body={'filters': filters})
+
+    def hidden_objects(self, space_id):
+        """Archived objects and the bin, tagged with the state they came in.
+
+        Anytype keeps both out of every list endpoint: on a space with 985 live
+        objects and 3 archived, `GET /objects` and a search filtered on
+        `archived == false` both answer 985, and the archived ones surface only
+        through an explicit `archived == true` (or `is_deleted == true`) filter.
+        An Anytype build that rejects the filter is not an error: the pass is
+        skipped and the import keeps going.
+        """
+        rows = []
+        for prop, state in HIDDEN_STATES:
+            try:
+                batch = self.search(space_id, [{'property': prop,
+                                                'condition': 'equal', 'value': True}])
+            except APIError as exc:
+                if exc.status in (400, 404, 422):
+                    continue
+                raise
+            rows.extend(clean_items(batch, state))
+        return rows
+
+    def objects(self, space_id, include_hidden=False):
+        sid = urllib.parse.quote(space_id, safe='')
+        rows = clean_items(paginated(self.port, f'/v2/spaces/{sid}/objects', self.key))
+        if not include_hidden:
+            return rows
+        known = {row['id'] for row in rows}
+        return rows + [row for row in self.hidden_objects(space_id)
+                       if row['id'] not in known]
 
     def members(self, space_id, collection_id):
         sid = urllib.parse.quote(space_id, safe='')
