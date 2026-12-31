@@ -110,7 +110,13 @@ A file whose bytes were never downloaded on this device makes Anytype hold the c
 
 A Markdown link to an object outside the import used to keep its `anytype://` address, dead in the destination. It now keeps its words and loses the link, exactly like an unmapped mention. A template instruction line ending with the `(@)` marker is removed, and a heading carrying a real label before that marker keeps the label. `plan['clean_template_hints'] = False` turns this off.
 
-Both optional behaviours are offered in the import screen, under ADDITIONAL OPTIONS: “Clear the template leftovers” and “Create a blank template for types without one”, checked by default. The dry run announces what each will do. A screen that predates the options, or a plan written by hand, keeps the engine behaviour.
+Every object is born as its type. The source type is recreated in the destination — name, a Lucide glyph chosen from the key, the name or the layout, and a default template — instead of a page filed into a collection. Properties stay carried by the collections, which keeps the inline views and the sets of the source working: an imported space can therefore show a type “Note” and a collection “Note”. `plan['mirror_types'] = False`, a destination without type routes or a destination that cannot be reached all bring back the former behaviour, and the report says why.
+
+The archived objects and the bin of the source are imported into the Anytwo bin, visible and restorable in one click, instead of vanishing silently. An archived collection stays out: it is a place, and a place read from the bin would be reborn alive. `plan['import_archived'] = False` leaves them at the source; the inventory counts them either way.
+
+The favourites of the source are starred in the destination. That list belongs to the account, not to the space: it is visible from every space. Only an object that really entered the import can be starred, and the count the source announced goes to the report either way. `plan['import_favorites'] = False` turns this off.
+
+The five optional behaviours are offered in the import screen, under ADDITIONAL OPTIONS: “Clear the template leftovers”, “Create a blank template for types without one”, “Recreate the source types in Anytwo”, “Import the archived objects and the bin” and “Carry the favourites over”, checked by default. The dry run announces what each will do. A screen that predates the options, or a plan written by hand, keeps the engine behaviour.
 
 ## Destination facts confirmed by that migration
 
@@ -127,3 +133,11 @@ Blocks created by an import refuse per-block editing with `blocks.not_found`, ev
 The page that opens when a space is clicked cannot be written through the API.
 
 There is no cancelled state for a task: a cancelled source status becomes done plus a note.
+
+The bin of the destination is a collection with the literal id `bin`: filing an object into it is enough, and its `collections` then contains `bin`.
+
+The favourites do not live in the space. `/v1/account` gives the `techSpaceId` of the account; the `favorites/v1` module lives there and its `entries` dataset takes one record per favourite, keyed by the `any://o/<space>/<object>` address of the object, with `parentId` and `pos` required.
+
+The page tree of the destination is the `wiki` collection, present only when its module is installed, and its three properties (folder, parent, position) are written by id, not by key. The source has nothing equivalent to import: Anytype has no folder tree, its sidebar is made of widgets. Building that tree would be an opinion about organisation, not fidelity.
+
+On the source side, two facts measured against a paired instance: archived objects and the bin are in no list payload and surface only through a filtered search, one pass per state; and the favourite is a checkbox property named `starred`, absent from the lists as well.

@@ -110,7 +110,13 @@ Un fichier dont les octets n’ont jamais été téléchargés sur ce poste fait
 
 Un lien Markdown vers un objet hors import conservait son adresse `anytype://`, morte dans la destination. Il conserve désormais ses mots et perd le lien, exactement comme une mention non reprise. Une ligne d’instruction de template terminée par le marqueur `(@)` est retirée, et un titre portant une vraie étiquette avant ce marqueur conserve l’étiquette. `plan['clean_template_hints'] = False` désactive ce comportement.
 
-Les deux comportements optionnels sont proposés dans l’écran d’import, sous OPTIONS COMPLÉMENTAIRES : « Nettoyer les restes de template » et « Créer un template vierge pour les types sans template », cochés par défaut. Le test à blanc annonce ce que chacun fera. Un écran antérieur à ces options, ou un plan écrit à la main, garde le comportement du moteur.
+Chaque objet naît avec son type. Le type de la source est recréé dans la destination — nom, glyphe Lucide choisi d’après la clé, le nom ou la mise en page, et template par défaut — au lieu d’une page filiée à une collection. Les propriétés restent portées par les collections, ce qui garde les vues intégrées et les sets de la source : un espace importé peut donc montrer un type « Note » et une collection « Note ». `plan['mirror_types'] = False`, une destination sans routes de types ou une destination injoignable ramènent le comportement d’avant, et le rapport dit pourquoi.
+
+Les objets archivés et la corbeille de la source sont importés dans la corbeille Anytwo, visibles et restaurables en un clic, au lieu de disparaître en silence. Une collection archivée reste de côté : c’est un lieu, et un lieu lu dans la corbeille renaîtrait vivant. `plan['import_archived'] = False` les laisse à la source ; l’inventaire les compte dans tous les cas.
+
+Les favoris de la source sont marqués favoris dans la destination. La liste appartient au compte, pas à l’espace : elle se voit depuis tous les espaces. Seul un objet réellement importé peut être marqué, et le nombre annoncé par la source va au rapport dans tous les cas. `plan['import_favorites'] = False` désactive ce comportement.
+
+Les cinq comportements optionnels sont proposés dans l’écran d’import, sous OPTIONS COMPLÉMENTAIRES : « Nettoyer les restes de template », « Créer un template vierge pour les types sans template », « Recréer les types de la source dans Anytwo », « Importer les objets archivés et la corbeille » et « Reprendre les favoris », cochés par défaut. Le test à blanc annonce ce que chacun fera. Un écran antérieur à ces options, ou un plan écrit à la main, garde le comportement du moteur.
 
 ## Faits de destination confirmés par cette migration
 
@@ -127,3 +133,11 @@ Les blocs créés par un import refusent l’édition bloc par bloc avec `blocks
 La page qui s’ouvre au clic sur un espace n’est pas modifiable par l’API.
 
 Il n’existe pas d’état annulé pour une tâche : un statut source annulé devient terminé, plus une note.
+
+La corbeille de la destination est une collection d’identifiant littéral `bin` : filier un objet dedans suffit, et son `collections` contient ensuite `bin`.
+
+Les favoris ne sont pas dans l’espace. `/v1/account` donne le `techSpaceId` du compte ; le module `favorites/v1` y vit et son jeu de données `entries` prend un enregistrement par favori, identifié par l’adresse `any://o/<espace>/<objet>` de l’objet, avec `parentId` et `pos` obligatoires.
+
+L’arbre de pages de la destination est la collection `wiki`, présente seulement si son module est installé, et ses trois propriétés (dossier, parent, position) s’écrivent par identifiant, pas par clé. La source n’a rien d’équivalent à importer : Anytype n’a pas d’arbre de dossiers, sa barre latérale est faite de widgets. Monter cet arbre serait une opinion d’organisation, pas de la fidélité.
+
+Côté source, deux faits mesurés sur une instance appairée : les objets archivés et la corbeille ne sont dans aucune charge utile de liste et ne sortent que par une recherche filtrée, un passe par état ; et le favori est une propriété case à cocher nommée `starred`, elle aussi absente des listes.
