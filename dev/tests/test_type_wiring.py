@@ -1,0 +1,145 @@
+"""Le miroir de types câblé dans l'import : objets, templates, reprise."""
+import unittest
+from unittest.mock import patch
+
+from migration import Engine
+from anytype_resume import ResumeSupport
+
+
+class Source:
+    """Un Anytype minimal : un type Tâches, un objet, un template, une collection."""
+
+    def templates(self, sid):
+        return [{'id': 'tpl', 'name': 'Violet', 'template_for': 'task', 'default': True}]
+
+    def type_detail(self, sid, key):
+        return {'properties': {'name': 'Tâches', 'icon': {'format': 'emoji', 'emoji': '✅'}},
+                'layout': 'todo',
+                'type_settings': {'property_definitions': [{'property': 'State', 'format': 'select'}]}}
+
+    def object_detail(self, sid, oid):
+        if oid == 'tpl':
+            return {'type': 'template', 'template_for': 'task',
+                    'properties': {'name': 'Violet', 'State': ['Pending']}, 'blocks': []}
+        if oid == 'c':
+            return {'type': 'collection', 'collection_items': ['a'], 'blocks': []}
+        return {'type': 'task', 'properties': {'name': 'Task', 'State': ['Pending']}, 'blocks': []}
+
+
+class FakeMirror:
+    """Un miroir qui répond toujours : le câblage se teste sans destination."""
+
+    instances = []
+
+    def __init__(self, api, sid, *, create_once=None, warn=None, enabled=True):
+        self.api, self.sid, self.enabled = api, sid, bool(enabled)
+        self.rows, self.calls, self.detail = {}, [], ''
+        FakeMirror.instances.append(self)
+
+    def state(self):
+        return 'ok' if self.enabled else 'off'
+
+    def ensure(self, key, name='', *, layout='', emoji=''):
+        self.calls.append({'key': key, 'name': name, 'layout': layout, 'emoji': emoji})
+        row = {'id': 't-' + key, 'xkey': key + '_x', 'name': name, 'created': True,
+               'glyph': 'list-checks', 'source_key': key, 'emoji': emoji}
+        self.rows[key] = row
+        return row
+
+    def report_rows(self):
+        return [{'source_key': key, 'target_id': row['id'], 'xkey': row['xkey'],
+                 'name': row['name'], 'created': True, 'glyph': row['glyph'],
+                 'source_emoji': row['emoji']} for key, row in sorted(self.rows.items())]
+
+
+def run_import(mirror=FakeMirror, plan_extra=None):
+    item = {'id': 'a', 'name': 'Task', 'type': 'task'}
+    collection = {'id': 'c', 'name': 'Tasks', 'type': 'collection'}
+    inventory = {'all': [item, collection], 'objects': [item], 'collections': [collection],
+                 'members': {'c': [item]},
+                 'types': [{'id': 'task', 'key': 'task', 'name': 'Tâches', 'layout': 'todo',
+                            'items': [item]}]}
+    plan = {'source_space': {'id': 'src', 'name': 'Source'},
+            'selection': {'kind': 'collection', 'collection_id': 'c'},
+            'target': {'space_mode': 'create', 'space_name': 'Destination',
+                       'collection_mode': 'create', 'collection_name': 'Tasks'},
+            'mode': 'simple', 'files': False, 'follow_links': False, **(plan_extra or {})}
+    columns = {}
+
+    def add_column(api, sid, cid, name, key, kind, form):
+        pid = 'prop-' + name
+        columns.setdefault(cid, []).append({'id': pid, 'name': name, 'kind': kind, 'xFormat': form})
+        return pid
+
+    patches = [patch('anytwo_backend.server_version', return_value=(0, 5, 0)),
+               patch('migration.create_space', return_value='dest'),
+               patch('migration.create_collection', return_value='tasks'),
+               patch('migration.create_object', return_value='page'),
+               patch('anytwo_backend.create_template', return_value='template'),
+               patch('migration.anytype_property_definitions', return_value={
+                   'state': {'name': 'State', 'format': 'select',
+                             'options': [{'name': 'Pending', 'color': 'yellow'}]}}),
+               patch('migration.list_columns', side_effect=lambda api, sid, cid: columns.get(cid, [])),
+               patch('migration.add_column', side_effect=add_column),
+               patch('migration.set_column_value'), patch('migration.set_markdown'),
+               patch('migration.create_saved_views', return_value=('views', [])),
+               patch('anytype_templates.set_default_template'),
+               patch('anytype_templates.set_column_value'),
+               patch('anytype_templates.set_type_default_template')]
+    if mirror is not None:
+        patches.append(patch('migration.TypeMirror', mirror))
+    started = []
+    try:
+        for entered in patches:
+            started.append((entered, entered.start()))
+        engine = Engine(Source(), object(), inventory, plan)
+        report = list(engine.run())[-1]
+    finally:
+        for entered, _ in reversed(started):
+            entered.stop()
+    handles = {str(entered.attribute if hasattr(entered, 'attribute') else ''): value
+               for entered, value in started}
+    return report, engine, handles
+
+
+class TypeWiringTests(unittest.TestCase):
+    def setUp(self):
+        FakeMirror.instances = []
+
+    def test_object_and_template_are_born_as_the_mirrored_type(self):
+        report, engine, handles = run_import()
+        self.assertEqual(handles['create_object'].call_args.kwargs.get('type_key'), 'task_x')
+        self.assertEqual(handles['create_template'].call_args.kwargs.get('type_key'), 'task_x')
+        self.assertEqual([row['xkey'] for row in report['created']['types']], ['task_x'])
+        # Le nom, la mise en page et l'emoji de la source arrivent au miroir.
+        call = FakeMirror.instances[0].calls[0]
+        self.assertEqual((call['key'], call['name'], call['layout'], call['emoji']),
+                         ('task', 'Tâches', 'todo', '✅'))
+
+    def test_the_type_gets_its_default_template(self):
+        _, engine, handles = run_import()
+        default = handles['set_type_default_template']
+        default.assert_called_once_with(engine.target, 'dest', 'task_x', 'template')
+        self.assertEqual(engine.report['templates']['type_defaults'][0]['handle'], 'task_x')
+
+    def test_an_option_switched_off_keeps_the_historical_page(self):
+        report, engine, handles = run_import(plan_extra={'mirror_types': False})
+        self.assertFalse(FakeMirror.instances[0].enabled)
+        self.assertEqual(handles['create_object'].call_args.kwargs.get('type_key'), 'page')
+        self.assertNotIn('types', report['created'])
+
+    def test_a_destination_without_types_still_imports_in_page(self):
+        report, engine, handles = run_import(mirror=None)
+        self.assertEqual(handles['create_object'].call_args.kwargs.get('type_key'), 'page')
+        self.assertEqual(engine.type_warnings, set())
+        self.assertTrue(engine.type_mirror_detail)
+        self.assertEqual(engine.report.get('types', {}).get('unavailable'), engine.type_mirror_detail)
+
+    def test_the_resume_fingerprint_carries_the_type(self):
+        request = ResumeSupport.page_creation_request(object(), 'Task', ['tasks'], type_key='task_x')
+        self.assertEqual(request['type'], 'task_x')
+        self.assertEqual(ResumeSupport.page_creation_request(object(), 'Task', [])['type'], 'page')
+
+
+if __name__ == '__main__':
+    unittest.main()

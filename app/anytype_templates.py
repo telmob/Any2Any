@@ -1,7 +1,8 @@
 """Read Anytype templates and attach native Anytwo templates to imported owners."""
 from copy import deepcopy
 
-from anytwo_backend import APIError, list_columns, set_column_value, set_default_template
+from anytwo_backend import (APIError, list_columns, set_column_value,
+                            set_default_template, set_type_default_template)
 from source_views import source_value, MISSING
 
 
@@ -20,6 +21,20 @@ UNSEEDABLE_FORMATS = {'url', 'email', 'phone', 'number', 'date', 'datetime'}
 UNTEMPLATED_TYPES = {'image', 'file', 'video', 'audio', 'pdf', 'collection', 'set',
                      'query', 'object_type', 'template', 'chat', 'participant',
                      'space', 'dashboard', 'date'}
+
+
+def mirrored_type(engine, key, name=''):
+    """xKey du type de destination, « page » si le miroir est indisponible."""
+    resolve = getattr(engine, 'mirror_type', None)
+    value = resolve(key, name) if callable(resolve) else 'page'
+    return value if isinstance(value, str) and value else 'page'
+
+
+def mirrored_handle(engine, key):
+    """Poignée du type de destination, vide si aucun type n'a été créé."""
+    resolve = getattr(engine, 'mirror_handle', None)
+    value = resolve(key) if callable(resolve) else ''
+    return value if isinstance(value, str) else ''
 
 
 def blank_value(column):
@@ -176,17 +191,24 @@ class Templates:
             if is_template(docs.get(oid) or {}): continue
             key = self.type_key(item.get('type') or 'page')
             if key in covered or key in UNTEMPLATED_TYPES: continue
+            scopes = wanted.setdefault(key, {})
             for cid in sorted(engine.memberships.get(oid, set())):
-                if cid: wanted.setdefault(key, {})[cid] = True
+                if cid: scopes[cid] = True
         minted = []
         for key, scopes in sorted(wanted.items()):
             name = str(engine.type_names.get(key) or key)
+            type_key = mirrored_type(engine, key, name)
+            # Sans collection ni type miroir, un template vierge n'aurait aucun
+            # bouton de création derrière lequel apparaître.
+            if not scopes and type_key == 'page': continue
             source_id = 'any2any:blank-template:' + key
             try:
                 target = engine.create_once(
                     'objects', source_id,
-                    lambda: create_template(engine.target, engine.dest_sid, name, list(scopes)),
-                    request=engine.page_creation_request(name, list(scopes), template=True))
+                    lambda: create_template(engine.target, engine.dest_sid, name, list(scopes),
+                                            type_key=type_key),
+                    request=engine.page_creation_request(name, list(scopes), template=True,
+                                                         type_key=type_key))
             except (APIError, TypeError, ValueError, KeyError) as exc:
                 self.warnings.add('Template vierge non créé : ' + str(exc))
                 continue
@@ -275,6 +297,32 @@ class Templates:
                 installed.append({'collection_id':cid, 'source_id':oid, 'target_id':engine.mapping[oid]})
             except APIError as exc:
                 self.warnings.add('Template par défaut non appliqué : '+str(exc))
+        # Le bouton de création d'un type porte son propre défaut : sans lui,
+        # un type miroir offre une page vide là où la source avait un template.
+        type_defaults = []
+        by_type = {}
+        for oid, row in self.rows.items():
+            if oid in engine.mapping:
+                by_type.setdefault(row['template_for'], []).append(oid)
+        for key, oids in sorted(by_type.items()):
+            handle = mirrored_handle(engine, key)
+            if not handle:
+                continue
+            chosen = [oid for oid in oids if self.rows[oid].get('default')] or oids
+            if len(chosen) != 1:
+                self.warnings.add('Templates concurrents pour le type « '+str(key)+' » : aucun défaut appliqué au type')
+                continue
+            oid = chosen[0]
+            result = engine.results.get(oid)
+            if result is not None and (not result.get('target_id') or result.get('errors')):
+                self.warnings.add('Template par défaut du type non appliqué : template non importé complètement')
+                continue
+            try:
+                set_type_default_template(engine.target, engine.dest_sid, handle, engine.mapping[oid])
+                type_defaults.append({'type_key': key, 'handle': handle, 'source_id': oid,
+                                      'target_id': engine.mapping[oid]})
+            except (APIError, TypeError, ValueError, KeyError) as exc:
+                self.warnings.add('Template par défaut du type « '+str(key)+' » non appliqué : '+str(exc))
         # Keep the source-template lineage that the native client can display.
         for oid, doc in docs.items():
             if isinstance(getattr(engine,'_skip',None),set) and oid in engine._skip:continue
@@ -291,6 +339,7 @@ class Templates:
                                      {'id':engine.mapping[templates[0]], 'version':1})
                 except APIError as exc:
                     self.warnings.add('Référence au template non appliquée : '+str(exc))
-        engine.report['templates'] = {'defaults':installed, 'seeded':self.seeded, 'minted':self.minted, 'objects':[
+        engine.report['templates'] = {'defaults':installed, 'type_defaults':type_defaults,
+            'seeded':self.seeded, 'minted':self.minted, 'objects':[
             {'source_id':oid, 'target_id':engine.mapping.get(oid), 'template_for':row['template_for']}
             for oid,row in self.rows.items()]}

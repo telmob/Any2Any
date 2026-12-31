@@ -21,6 +21,7 @@ from source_views import SourceViews, source_value, MISSING, is_recent_widget_do
 from inline_views import instance_id, inline_markdown, inline_records, property_names
 from anytype_templates import Templates, is_template
 from anytype_resume import ResumeSupport, fingerprint
+from target_types import TypeMirror
 import html
 import json
 import mimetypes
@@ -1058,6 +1059,13 @@ class Engine(ResumeSupport):
         self.created_columns=[]
         self.property_previews={}
         self.type_names={str(t.get('key')):t.get('name') for t in inventory['types']}
+        # Le vocabulaire de la source sert aussi à choisir le glyphe du type
+        # miroir : la mise en page déclarée parle quand le nom ne dit rien.
+        self.type_layouts={str(t.get('key')):str(t.get('layout') or '') for t in inventory['types']}
+        self.type_emojis={}
+        self.types=None
+        self.type_warnings=set()
+        self.type_mirror_detail=''
         self.source_views=SourceViews(source,self.sid,inventory)
         self.collection_documents={}
         self.view_reports=[]
@@ -1080,9 +1088,10 @@ class Engine(ResumeSupport):
         issues.update(self.widget_warnings)
         issues.update(self.general_warnings)
         issues.update(self.templates.warnings)
+        issues.update(self.type_warnings)
         if error:
             self.report['errors'].append(str(error))
-        self.report['status']=status or ('done' if not counters['error'] and not counters['partial'] and not self.widget_warnings and not self.general_warnings and not self.templates.warnings else 'partial')
+        self.report['status']=status or ('done' if not counters['error'] and not counters['partial'] and not self.widget_warnings and not self.general_warnings and not self.templates.warnings and not self.type_warnings else 'partial')
         self.report.update(source='anytype',source_space=self.sid,target_space=self.dest_sid)
         self.report['objects']=[{'name':r['name'],'source_id':oid,'target_id':r['target_id'],
                                  'object_type':self._source_entries.get(oid,{}).get('type','page'),
@@ -1247,6 +1256,44 @@ class Engine(ResumeSupport):
         if typmap and typmap.get('collection_mode')=='none' and not force:
             return None
         return self.col('type:'+key, name)
+
+    def mirror_state(self):
+        """« ok », « absent » ou « off » — jamais une exception qui coûte l'import.
+
+        Une destination plus ancienne que ce code, ou injoignable, n'est pas
+        une faute de l'utilisateur : le miroir se tait, l'import continue
+        exactement comme avant, et le rapport dit pourquoi.
+        """
+        if not self.types:
+            return 'off'
+        try:
+            state=self.types.state()
+        except (APIError,TypeError,ValueError,KeyError) as exc:
+            self.type_mirror_detail=str(exc)
+            self.types=None
+            return 'absent'
+        if state!='ok' and not self.type_mirror_detail:
+            self.type_mirror_detail=self.types.detail
+        return state
+
+    def mirror_type(self, key, name='', *, bookmark=False):
+        """xKey du type de destination d'un objet source, sinon « page »."""
+        key=str(key or 'page')
+        if bookmark or self.mirror_state()!='ok':
+            return 'page'
+        try:
+            row=self.types.ensure(key, name or self.type_names.get(key) or key,
+                                  layout=self.type_layouts.get(key,''),
+                                  emoji=self.type_emojis.get(key,''))
+        except (APIError,TypeError,ValueError,KeyError) as exc:
+            self.type_warnings.add('Type « '+str(name or key)+' » non créé dans Anytwo : '+str(exc))
+            return 'page'
+        return str((row or {}).get('xkey') or '') or 'page'
+
+    def mirror_handle(self, key):
+        """Poignée du type de destination, pour son template par défaut."""
+        row=(self.types.rows.get(str(key or '')) if self.types else None) or {}
+        return str(row.get('xkey') or row.get('id') or '')
 
     def property(self, cid, name, fmt, value, issues, metadata, override=None, source_key=None):
         kind, form = override if override else column_shape(fmt, value, issues)[:2]
@@ -1757,6 +1804,16 @@ class Engine(ResumeSupport):
                 if label:
                     self.type_names[key]=label
                     self.type_names[str(typ.get('id'))]=label
+                # L'emoji d'un type source ne peut pas devenir l'icône d'un
+                # type de destination (elle n'accepte qu'un glyphe) : il part
+                # dans le rapport, pour que rien ne disparaisse en silence.
+                source_icon=(detail.get('properties') or {}).get('icon')
+                if isinstance(source_icon,dict):
+                    source_icon=source_icon.get('emoji') if source_icon.get('format')=='emoji' else ''
+                if isinstance(source_icon,str) and source_icon:
+                    self.type_emojis[key]=source_icon
+                if detail.get('layout'):
+                    self.type_layouts[key]=str(detail['layout'])
                 defs = declared_properties(detail,metadata)
                 for spec in defs:
                     if spec.get('format') == 'date':
@@ -1780,6 +1837,17 @@ class Engine(ResumeSupport):
             return sid
         self.dest_sid = self.resume_destination(target, create_destination)
         if self.dest_sid in created_space:self.copy_space_icon()
+        # Le miroir de types est interrogé avant la première création : chaque
+        # objet doit naître avec son type, pas en page filiée à une collection.
+        self.types=TypeMirror(self.target,self.dest_sid,create_once=self.create_once,
+                              warn=self.type_warnings.add,enabled=plan.get('mirror_types',True))
+        mirror_state=self.mirror_state()
+        if mirror_state=='absent':
+            yield self.emit('message',message='! Types non reproduits dans Anytwo : '
+                            +(self.type_mirror_detail or 'routes de types indisponibles')
+                            +' — les objets naissent en page, comme avant.')
+        elif mirror_state=='off':
+            yield self.emit('message',message='Miroir de types désactivé : les objets naissent en page.')
         self.add_pending_repairs(entries, docs, reasons)
         if target['space_mode']=='create':
             self.report['created']['space']={'id':self.dest_sid,'name':target['space_name']}
@@ -1843,6 +1911,8 @@ class Engine(ResumeSupport):
                                      target.get('collection_id') if target['collection_mode']=='existing' else None))
             cols=[x for x in cols if x]
             member_cols[oid]=cols
+            type_xkey=self.mirror_type(typkey,(typ or {}).get('name') or self.type_names.get(typkey) or typkey,
+                                       bookmark=is_bookmark(obj,docs[oid]))
             try:
                 icon = docs[oid].get('icon') or {}
                 emoji = str(icon.get('emoji') or '') if isinstance(icon,dict) and icon.get('format')=='emoji' else (icon if isinstance(icon,str) else '')
@@ -1852,16 +1922,18 @@ class Engine(ResumeSupport):
                     pass
                 elif template:
                     from anytwo_backend import create_template
-                    self.mapping[oid]=self.create_once('objects', oid, lambda:create_template(self.target,self.dest_sid,obj['name'],cols,emoji=emoji or None),
-                                                       request=self.page_creation_request(obj['name'],cols,emoji,template=True))
+                    self.mapping[oid]=self.create_once('objects', oid, lambda:create_template(self.target,self.dest_sid,obj['name'],cols,emoji=emoji or None,type_key=type_xkey),
+                                                       request=self.page_creation_request(obj['name'],cols,emoji,template=True,type_key=type_xkey))
                 elif emoji:
                     self.mapping[oid]=self.create_once('objects', oid, lambda:create_object(self.target,self.dest_sid,obj['name'],cols,
-                                                    emoji=emoji,icon_warnings=icon_warnings),
-                                                       request=self.page_creation_request(obj['name'],cols,emoji))
+                                                    emoji=emoji,icon_warnings=icon_warnings,type_key=type_xkey),
+                                                       request=self.page_creation_request(obj['name'],cols,emoji,type_key=type_xkey))
                     self.results[oid]['issues'].update(icon_warnings)
                 else:
-                    self.mapping[oid]=self.create_once('objects', oid, lambda:create_object(self.target,self.dest_sid,obj['name'],cols),
-                                                       request=self.page_creation_request(obj['name'],cols))
+                    self.mapping[oid]=self.create_once('objects', oid, lambda:create_object(self.target,self.dest_sid,obj['name'],cols,
+                                                    icon_warnings=icon_warnings,type_key=type_xkey),
+                                                       request=self.page_creation_request(obj['name'],cols,type_key=type_xkey))
+                    self.results[oid]['issues'].update(icon_warnings)
                 self.memberships[oid]=set(cols)
                 self.results[oid]['target_id']=self.mapping[oid]
                 self.results[oid]['status']='created'
@@ -1886,6 +1958,13 @@ class Engine(ResumeSupport):
             except APIError as exc:
                 self.results[oid]['status']='error';self.results[oid]['errors'].append(str(exc))
                 yield self.emit('message',message=f'! Création impossible « {obj["name"]} » : {exc}')
+        if self.types is not None and self.types.rows:
+            self.report['created']['types']=self.types.report_rows()
+            created=[row for row in self.report['created']['types'] if row['created']]
+            yield self.emit('message',message=f'Types Anytwo : {len(created)} créé(s), '
+                            f'{len(self.report["created"]["types"])-len(created)} réutilisé(s).')
+        elif self.type_mirror_detail:
+            self.report.setdefault('types',{})['unavailable']=self.type_mirror_detail
         from property_matching import review
         review(self,entries,docs,member_cols,metadata)
         for source_id,source_doc in self.collection_documents.items():

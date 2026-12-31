@@ -141,7 +141,7 @@ class ResumeSupport:
             except ValueError:return None
         started=instant(intent['at'])
         if started is None:return None
-        query=({'any.name':request['name']} if request['type']=='page' else
+        query=({'any.name':request['name']} if request['type']!='dataview' else
                {'$and':[{'any.type':'dataview'},{'dataview.host':request['host']}]})
         known=set(self.mapping.values()) | set(self.col_cache.values()) | set(self.view_hosts.values())
         recent=[]
@@ -149,11 +149,11 @@ class ResumeSupport:
             if record['id'] in known:continue
             values=record.get('any') or {}
             if values.get('type')!=request['type']:continue
-            if request['type']=='page' and values.get('name')!=request['name']:continue
+            if request['type']!='dataview' and values.get('name')!=request['name']:continue
             created=instant(record.get('createdAt'))
             if created is None:return None
             if created < started-timedelta(seconds=2):continue
-            if request['type']=='page':
+            if request['type']!='dataview':
                 collections=values.get('directCollections',values.get('collections',[]))
                 if not isinstance(collections,list):return None
                 if set(collections)!=set(request['collections']):continue
@@ -220,8 +220,11 @@ class ResumeSupport:
         if kind=='objects' and previous is None:self._new_target_ids.add(value)
         return value
 
-    def page_creation_request(self, name, collections, icon=None, template=False):
-        return {'type':'page','name':name,'collections':sorted(set([*collections,*(['template'] if template else [])])),
+    def page_creation_request(self, name, collections, icon=None, template=False, type_key='page'):
+        # Le type voyage dans l'empreinte : une reprise ne doit pas accepter
+        # comme « déjà créé » un objet né en page là où le miroir de types
+        # demande maintenant son vrai type.
+        return {'type':str(type_key or 'page'),'name':name,'collections':sorted(set([*collections,*(['template'] if template else [])])),
                 'icon':icon or None,'template':bool(template)}
 
     def resume_destination(self, target, create):
