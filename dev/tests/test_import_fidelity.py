@@ -16,8 +16,9 @@ from api_clients import (Anytype, APIError, FILE_OBJECT_TYPES, FileUnavailable,
 from logic import build_inventory, fidelity_notes
 from rich_content import ImportedFile
 from migration import (BIN_COLLECTION, BIN_NOTICE, UNAVAILABLE_FILES_GIVE_UP, Engine,
-                       bookmark_block_ref, clean_template_hints, discover_documents,
-                       render_blocks, replace_inline_links, select_scope)
+                       bookmark_block_ref, bookmark_url, clean_template_hints,
+                       discover_documents, icon_file_id, render_blocks,
+                       replace_inline_links, select_scope)
 
 
 class BookmarkBacklinkTests(unittest.TestCase):
@@ -328,7 +329,9 @@ class FidelityOptionsUiTests(unittest.TestCase):
             'FIDÉLITÉ : un template vierge sera créé pour chaque type importé sans template source.',
             'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).',
             'FIDÉLITÉ : objets archivés et corbeille laissés de côté (option désactivée).',
-            'FIDÉLITÉ : favoris de la source non repris (option désactivée).'])
+            'FIDÉLITÉ : favoris de la source non repris (option désactivée).',
+            'FIDÉLITÉ : les bookmarks de la source deviendront des favoris natifs, '
+            'avec leur URL et leur favicon, au lieu de pages portant un lien.'])
 
     def test_the_dry_run_defaults_to_the_engine_behaviour(self):
         lines = list(fidelity_notes({}))
@@ -337,6 +340,7 @@ class FidelityOptionsUiTests(unittest.TestCase):
         self.assertIn('types de la source seront recréés', lines[2])
         self.assertIn('importés dans la corbeille Anytwo', lines[3])
         self.assertIn('marqués favoris dans Anytwo', lines[4])
+        self.assertIn('favoris natifs', lines[5])
 
 
 class ArchivedAndBinTests(unittest.TestCase):
@@ -705,3 +709,72 @@ class OrphanFileTests(unittest.TestCase):
         engine = self.engine([{'id': 'a', 'name': 'carnet.pdf', 'type': 'file'}], files=False)
         self.assertEqual(engine.import_orphan_files(), [])
         engine.source.file_objects.assert_not_called()
+
+
+class NativeBookmarkTests(unittest.TestCase):
+    """A source bookmark IS a bookmark, favicon included.
+
+    Measured against a paired Anytype on 2026-12-31: a bookmark object
+    carries its address in the `source` property and its favicon as an icon
+    of format 'file' — the spelling the engine never read, which is why
+    every imported bookmark arrived as a page with a bare link and no icon.
+    """
+
+    def test_a_favicon_icon_is_read_like_a_picture_icon(self):
+        self.assertEqual(icon_file_id({'format': 'file', 'file': 'fav-1'}), 'fav-1')
+        self.assertEqual(icon_file_id({'format': 'image', 'object_id': 'pic-1'}), 'pic-1')
+        self.assertIsNone(icon_file_id({'format': 'emoji', 'emoji': '📘'}))
+        self.assertIsNone(icon_file_id({'format': 'file'}))
+        self.assertIsNone(icon_file_id('📘'))
+
+    def test_the_address_is_read_from_the_source_property(self):
+        self.assertEqual(bookmark_url({'properties': {
+            'source': 'https://people.howstuffworks.com/x.htm'}}),
+            'https://people.howstuffworks.com/x.htm')
+
+    def engine(self, types, **plan):
+        engine = Engine(Mock(), SimpleNamespace(port=31310),
+                        {'all': [], 'types': [], 'members': {}},
+                        {'source_space': {'id': 'src'}, **plan})
+        engine.dest_sid = 'dest'
+        engine.types = SimpleNamespace(existing=lambda: types, _existing=types)
+        return engine
+
+    def test_an_existing_bookmark_type_is_used_as_is(self):
+        engine = self.engine({'xkey:bookmark': {'id': 'type-bookmark'}})
+        with patch('migration.target_write') as setup:
+            self.assertEqual(engine.bookmark_type(), 'bookmark')
+        setup.assert_not_called()
+
+    def test_a_space_without_the_module_is_asked_to_install_it_once(self):
+        state = {'types': {}}
+
+        def install(target, path, body):
+            self.assertEqual(path, '/catalog/bookmarks/setup')
+            self.assertEqual(body, {'spaceId': 'dest'})
+            state['types'] = {'xkey:bookmark': {'id': 'type-bookmark'}}
+            return {'bundles': []}
+
+        engine = self.engine({})
+        engine.types = SimpleNamespace(existing=lambda: state['types'], _existing=None)
+        with patch('migration.target_write', side_effect=install) as setup:
+            self.assertEqual(engine.bookmark_type(), 'bookmark')
+            self.assertEqual(engine.bookmark_type(), 'bookmark')
+        self.assertEqual(setup.call_count, 1)
+
+    def test_a_destination_that_refuses_keeps_the_titled_link(self):
+        engine = self.engine({})
+        with patch('migration.target_write', side_effect=APIError('Module inconnu', 404)):
+            self.assertIsNone(engine.bookmark_type())
+        self.assertTrue(any('Module Favoris non installé' in warning
+                            for warning in engine.general_warnings))
+        # The answer is remembered: one refusal, not one per bookmark.
+        with patch('migration.target_write') as setup:
+            self.assertIsNone(engine.bookmark_type())
+        setup.assert_not_called()
+
+    def test_the_option_off_never_touches_the_destination(self):
+        engine = self.engine({'xkey:bookmark': {'id': 'type-bookmark'}}, native_bookmarks=False)
+        with patch('migration.target_write') as setup:
+            self.assertIsNone(engine.bookmark_type())
+        setup.assert_not_called()

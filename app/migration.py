@@ -292,6 +292,18 @@ def is_bookmark(obj, doc=None):
 
 
 
+def icon_file_id(icon):
+    """File backing an object icon, in either spelling Anytype uses.
+
+    A picture icon arrives as format 'image' and a favicon as format
+    'file'. Both are an image file the destination can carry: reading one
+    spelling only is what dropped every bookmark favicon.
+    """
+    if not isinstance(icon, dict) or icon.get('format') not in ('image', 'file'):
+        return None
+    return icon.get('file') or icon.get('object_id') or None
+
+
 def bookmark_url(doc):
     props = doc.get('properties') or {}
     for mapping in (props, doc):
@@ -1075,6 +1087,8 @@ class Engine(ResumeSupport):
         self.type_layouts={str(t.get('key')):str(t.get('layout') or '') for t in inventory['types']}
         self.type_emojis={}
         self.types=None
+        self._bookmark_type=None
+        self.native_bookmarks=set()
         self.type_warnings=set()
         self.type_mirror_detail=''
         self.source_views=SourceViews(source,self.sid,inventory)
@@ -1436,6 +1450,42 @@ class Engine(ResumeSupport):
             self.type_warnings.add('Type « '+str(name or key)+' » non créé dans Anytwo : '+str(exc))
             return 'page'
         return str((row or {}).get('xkey') or '') or 'page'
+
+    def bookmark_type(self):
+        """Le type Favori natif de la destination, installé à la demande.
+
+        A source bookmark IS a bookmark: the destination draws its card from
+        the URL and the favicon, which a page never does. The type belongs
+        to the Bookmarks module, so a space that does not carry it is asked
+        once to install it. A build or a space that refuses keeps exactly
+        the titled link of before.
+        """
+        if self._bookmark_type is not None:
+            return self._bookmark_type or None
+        self._bookmark_type = ''
+        if not self.plan.get('native_bookmarks', True) or self.types is None:
+            return None
+        try:
+            if 'xkey:bookmark' in self.types.existing():
+                self._bookmark_type = 'bookmark'
+                return self._bookmark_type
+        except APIError as exc:
+            self.general_warnings.add('Types de l’espace cible non lus : '+str(exc))
+            return None
+        try:
+            self.create_once('modules', 'bookmarks',
+                             lambda: target_write(self.target, '/catalog/bookmarks/setup',
+                                                  {'spaceId': self.dest_sid}))
+            self.types._existing = None
+            found = 'xkey:bookmark' in self.types.existing()
+        except (APIError, TypeError, ValueError, KeyError) as exc:
+            self.general_warnings.add('Module Favoris non installé dans l’espace cible : '+str(exc))
+            return None
+        if not found:
+            self.general_warnings.add('Type Favori indisponible : favoris importés en page')
+            return None
+        self._bookmark_type = 'bookmark'
+        return self._bookmark_type
 
     def mirror_handle(self, key):
         """Poignée du type de destination, pour son template par défaut."""
@@ -2060,6 +2110,11 @@ class Engine(ResumeSupport):
             member_cols[oid]=cols
             type_xkey=self.mirror_type(typkey,(typ or {}).get('name') or self.type_names.get(typkey) or typkey,
                                        bookmark=is_bookmark(obj,docs[oid]))
+            if is_bookmark(obj,docs[oid]) and not template:
+                native=self.bookmark_type()
+                if native:
+                    type_xkey=native
+                    self.native_bookmarks.add(oid)
             try:
                 icon = docs[oid].get('icon') or {}
                 emoji = str(icon.get('emoji') or '') if isinstance(icon,dict) and icon.get('format')=='emoji' else (icon if isinstance(icon,str) else '')
@@ -2099,14 +2154,14 @@ class Engine(ResumeSupport):
                 if oid in self._skip:
                     yield self.emit('message',message=f'Réutilisé : {obj["name"]}')
                     continue
-                if isinstance(icon,dict) and icon.get('format')=='image':
-                    icon_file=icon.get('file') or icon.get('object_id')
-                    if icon_file:
-                        try:
-                            icon_uri=self.add_file(oid,str(icon_file),'icone-'+obj['name'],None)
-                            self.write_property(self.target,self.dest_sid,self.mapping[oid],'any','icon',str(icon_uri))
-                        except APIError as exc:self.warn(oid,'Icône image non transférée : '+str(exc))
-                    else:self.warn(oid,'Icône image sans identifiant de fichier')
+                icon_file=icon_file_id(icon)
+                if icon_file:
+                    try:
+                        icon_uri=self.add_file(oid,str(icon_file),'icone-'+obj['name'],None)
+                        self.write_property(self.target,self.dest_sid,self.mapping[oid],'any','icon',str(icon_uri))
+                    except APIError as exc:self.warn(oid,'Icône image non transférée : '+str(exc))
+                elif isinstance(icon,dict) and icon.get('format') in ('image','file'):
+                    self.warn(oid,'Icône image sans identifiant de fichier')
                 elif icon and not emoji:
                     self.warn(oid,'Format d’icône source non transposable automatiquement')
                 yield self.emit('message',message=f'Créé : {obj["name"]}')
@@ -2126,8 +2181,8 @@ class Engine(ResumeSupport):
             cid=self.col_cache.get('collection:'+source_id)
             icon=source_doc.get('icon') or {}
             emoji=icon.get('emoji') if isinstance(icon,dict) and icon.get('format')=='emoji' else icon if isinstance(icon,str) else None
-            if cid and isinstance(icon,dict) and icon.get('format')=='image' and plan.get('files'):
-                fid=icon.get('file') or icon.get('object_id')
+            if cid and plan.get('files') and icon_file_id(icon):
+                fid=icon_file_id(icon)
                 if fid:
                     temporary=source_id not in self.results
                     self.results.setdefault(source_id,{'issues':set()})
@@ -2320,7 +2375,7 @@ class Engine(ResumeSupport):
                         block.update(type='any2any_toc', markdown=native_toc(oid,str(block.get('id') or index)))
             cover=doc.get('cover')
             cover_line=''
-            if isinstance(cover,dict) and cover.get('format')=='image' and cover.get('file'):
+            if isinstance(cover,dict) and cover.get('format') in ('image','file') and cover.get('file'):
                 if plan.get('files'):
                     try:
                         uri=self.add_file(oid,str(cover['file']),'couverture-'+r['name']+'.png','image/png')
@@ -2350,8 +2405,18 @@ class Engine(ResumeSupport):
                 doc=hydrate_bookmark_blocks(doc,self.source,self.sid,self.names)
             if is_bookmark(entries[oid],doc):
                 url=bookmark_url(doc)
-                markdown=titled_link(r['name'],url) if url else notice('notice.bookmark_not_imported')
-                issues.add('Bookmark converti en lien titré' if url else 'Bookmark sans URL exploitable')
+                markdown=''
+                if url and oid in self.native_bookmarks:
+                    # A native bookmark draws its own card: the URL is a value
+                    # of the object, not a line of text in its body.
+                    try:
+                        self.write_property(self.target,self.dest_sid,r['target_id'],'bookmark','url',url)
+                    except APIError as exc:
+                        issues.add('URL du favori non écrite : '+str(exc))
+                        markdown=titled_link(r['name'],url)
+                else:
+                    markdown=titled_link(r['name'],url) if url else notice('notice.bookmark_not_imported')
+                    issues.add('Bookmark converti en lien titré' if url else 'Bookmark sans URL exploitable')
             else:
                 markdown_embeds=[]
                 markdown = render_blocks(doc,self.mapping,self.dest_sid,self.names,bool(plan.get('files')),

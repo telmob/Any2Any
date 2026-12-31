@@ -249,6 +249,11 @@ def fidelity_notes(plan):
         yield 'FIDÉLITÉ : les favoris de la source seront marqués favoris dans Anytwo (liste du compte, tous espaces confondus).'
     else:
         yield 'FIDÉLITÉ : favoris de la source non repris (option désactivée).'
+    if plan.get('native_bookmarks', True):
+        yield ('FIDÉLITÉ : les bookmarks de la source deviendront des favoris natifs, '
+               'avec leur URL et leur favicon, au lieu de pages portant un lien.')
+    else:
+        yield 'FIDÉLITÉ : bookmarks importés en page avec un lien titré (option désactivée).'
     if not plan.get('files'):
         pass
     elif plan.get('orphan_files', True):
