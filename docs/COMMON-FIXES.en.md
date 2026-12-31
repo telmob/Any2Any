@@ -135,3 +135,12 @@ The audio_genre error occurred on another PC; the user deferred investigation un
 - Chat: use /catalog/general-chat/setup and verify the native layout on the system:general-chat/v1 bundle root. General chat is unique per space; never create an object with the nonexistent chat type.
 
 - Previous imports: a frame below configuration, independent of destination. Cleanup is global per source or scoped to the source space across destinations. Anytype removes selected SQLite scopes and usage entries; Notion clears temporary in-memory reads/checkpoints without promising persistent write resumption or deleting reports. Sources are isolated; cleanup is blocked during imports. Chat widgets link to the native general chat once.
+
+## Anytype import fidelity after a full space migration (December 2026)
+
+- Bookmark block: link the imported bookmark object instead of its web address, so the card and the backlink survive. Fallback to the external link only outside the import perimeter. `app/migration.py`, `dev/tests/test_import_fidelity.py`.
+- Templates born bare: after `mirror_values`, write the empty value of every remaining column of the owning collections. Skip `url`, `email`, `phone`, `number` and `date`, refused empty by the server. `app/anytype_templates.py`.
+- Type without a source template: mint an empty native template in the same collections as the type's objects. Files, collections and system types excluded. Off with `plan['blank_templates'] = False`.
+- File that never reached the device: fifteen-second deadline, `FileUnavailable` raised, file named in `report['files_unavailable']`, and transfers abandoned after ten such files instead of paying the timeout for each. `app/api_clients.py`.
+- Dead `anytype://` link in the body: keep the words, drop the link, like an unmapped mention. Template instruction lines ending with `(@)` removed, headings keep their label. Off with `plan['clean_template_hints'] = False`.
+- Validation: the new cases live in `dev/tests/test_import_fidelity.py`; run `python -B dev/run_tests.py`. No live import was performed for this work.

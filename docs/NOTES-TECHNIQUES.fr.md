@@ -73,3 +73,9 @@ L’interface charge ses ressources localement, y compris le logo Anytype. Une p
 Le choix de mémorisation Anytype s’applique à l’appairage et à la saisie manuelle. Les anciens profils gardent leur préférence. Les réglages, bilans et fichiers du journal sont privés (répertoires 700 et fichiers 600 sur POSIX, permissions héritées du profil sous Windows), dès leur création. Une erreur de protection interrompt l’écriture.
 
 Le bilan et les paramètres proposent la suppression du journal Anytype et des annexes SQLite de tous les imports du profil actif. Aucune suppression automatique ; confirmation obligatoire, avertissement en cas d’import incomplet. Les bilans, autorisations et documents Anytwo sont conservés. Les correspondances de reprise sont perdues : un import ultérieur peut créer des doublons. Le nettoyage est refusé pendant un import, y compris depuis une autre instance. Le fichier de verrouillage reste en place pour conserver un verrou commun fiable.
+
+## Options ajoutées après la migration de décembre 2026
+
+Deux interrupteurs sont lus dans le plan d’import. `blank_templates`, actif par défaut, crée un template natif vierge pour chaque type importé que la source a laissé sans template, classé dans les mêmes collections que les objets du type. `clean_template_hints`, actif par défaut, retire les lignes d’instruction des templates Anytype terminées par le marqueur `(@)` que porte tout objet créé depuis un template.
+
+Le bilan gagne `files_unavailable` : les fichiers qu’Anytype a accepté qu’on lui demande mais n’a jamais servis, leurs octets n’ayant jamais été téléchargés sur ce poste. Ouvrir l’espace source dans Anytype, le laisser se synchroniser, puis relancer l’import pour les récupérer.

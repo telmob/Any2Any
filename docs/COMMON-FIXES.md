@@ -135,3 +135,12 @@ L’erreur audio_genre venait d’un autre PC : l’utilisateur a demandé de di
 - Chat : utiliser /catalog/general-chat/setup et vérifier le layout natif de la racine du bundle system:general-chat/v1. Le chat général est unique par espace ; ne pas créer un objet de type chat inexistant.
 
 - Imports précédents : cadre sous la configuration, sans dépendance à la destination. Nettoyage global par source ou ciblé sur l’espace source (toutes ses destinations). Anytype efface uniquement les portées SQLite sélectionnées et leurs usages ; Notion efface ses lectures/checkpoints temporaires en mémoire, sans promettre de reprise persistante ni supprimer les bilans. Les sources sont isolées ; le nettoyage est refusé pendant un import. Les widgets des chats pointent vers le chat général natif, une seule fois.
+
+## Fidélité de l’import Anytype après une migration complète (décembre 2026)
+
+- Bloc bookmark : pointer vers l’objet bookmark importé plutôt que vers son adresse web, pour conserver la carte et le lien retour. Repli sur le lien externe uniquement hors périmètre d’import. `app/migration.py`, `dev/tests/test_import_fidelity.py`.
+- Templates nus : après `mirror_values`, écrire la valeur vide de chaque colonne restante des collections propriétaires. Ignorer `url`, `email`, `phone`, `number` et `date`, refusés vides par le serveur. `app/anytype_templates.py`.
+- Type sans template source : créer un template natif vierge dans les mêmes collections que les objets du type. Fichiers, collections et types système exclus. Désactivable par `plan['blank_templates'] = False`.
+- Fichier jamais descendu sur le poste : délai de quinze secondes, `FileUnavailable` levée, fichier nommé dans `report['files_unavailable']`, et transferts abandonnés après dix fichiers de ce type au lieu de payer le délai à chaque fois. `app/api_clients.py`.
+- Lien `anytype://` mort dans le corps : conserver les mots, retirer le lien, comme une mention non reprise. Lignes d’instruction de template terminées par `(@)` retirées, les titres conservent leur étiquette. Désactivable par `plan['clean_template_hints'] = False`.
+- Validation : les nouveaux cas sont dans `dev/tests/test_import_fidelity.py` ; lancer `python -B dev/run_tests.py`. Aucun import réel n’a été lancé pour ce travail.

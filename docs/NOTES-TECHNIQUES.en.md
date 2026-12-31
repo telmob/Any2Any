@@ -73,3 +73,9 @@ The interface loads resources locally, including the Anytype logo. A content sec
 The Anytype remembering preference applies to pairing and manual keys. Existing profiles keep their preference. Settings, reports and journal files are private from creation (directories 700 and files 600 on POSIX; inherited profile permissions on Windows). Protection failures stop the write.
 
 Reports and settings offer deletion of the Anytype journal and SQLite companion files for all imports in the active profile. Nothing is deleted automatically; confirmation is required, with an incomplete-import warning. Reports, authorizations and Anytwo documents are retained. Resume mappings are lost, so a later import can create duplicates. Cleanup is refused during imports, including imports in another instance. The lock file is retained to keep a reliable shared lock.
+
+## Options added after the December 2026 migration
+
+Two switches are read from the import plan. `blank_templates`, on by default, mints an empty native template for every imported type the source left without one, filed in the same collections as that type's objects. `clean_template_hints`, on by default, removes the Anytype template instruction lines ending with the `(@)` marker that every object created from a template carries.
+
+The report gains `files_unavailable`: the files Anytype accepted to be asked for but never served, because their bytes were never downloaded on this device. Open the source space in Anytype, let it sync, and run the import again to pick them up.

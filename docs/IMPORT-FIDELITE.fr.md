@@ -95,3 +95,33 @@ Le nettoyage peut effacer toutes les correspondances ou celles du dernier import
 L’option chats crée des objets chat natifs sans importer titre, icône ou messages, avec vérification du type cible ; les anciennes archives restent disponibles pour les anciens plans techniques mais ne sont plus proposées par cette option. Les icônes de collection emoji et fichier image sont reprises. Les identités techniques object_type et target_object_type sont écartées sans supprimer les propriétés personnalisées homonymes. Le mode synchronisation est désactivé. Les restrictions de relations non reproduites précisent les noms des types sans collection cible.
 
 L’erreur audio_genre venait d’un autre PC : l’utilisateur a demandé de différer ce diagnostic tant qu’elle ne réapparaît pas. Aucune réparation ni écriture de données réelles effectuée pendant ce travail.
+
+## Correctifs de fidélité issus d’une migration complète
+
+Un espace Anytype complet de 985 objets a été migré puis réparé à la main en décembre 2026. Chaque réparation est devenue un comportement du convertisseur.
+
+Un bloc bookmark affiche un *objet* bookmark. Quand cet objet fait partie du périmètre d’import, le corps pointe désormais vers l’objet : la destination dessine la carte et le lien retour apparaît seul. L’adresse web brute n’est conservée que pour un objet resté hors périmètre, et l’incompatibilité reste signalée.
+
+Un template natif n’affiche que les propriétés qui portent déjà une valeur enregistrée. Après la reprise des valeurs source, chaque colonne restante des collections propriétaires du template reçoit sa valeur vide : un objet créé depuis ce template naît avec ses champs visibles. Rien n’est inventé. Les formats `url`, `email`, `phone`, `number` et `date` sont ignorés, le serveur refusant pour eux une valeur vide au lieu de la négliger.
+
+Un type sans aucun template dans la source laisse vide le bouton de création de sa collection, et l’objet créé à la main naît hors du répertoire et sans ses colonnes. Un template natif vierge est créé pour ce type, classé dans les mêmes collections que les objets du type et portant les mêmes colonnes. Fichiers, collections et types système sont exclus. `plan['blank_templates'] = False` désactive ce comportement.
+
+Un fichier dont les octets n’ont jamais été téléchargés sur ce poste fait tenir la connexion ouverte par Anytype. Les téléchargements abandonnent après quinze secondes et lèvent `FileUnavailable`, qui signifie fichier manquant et non API cassée : l’objet conserve son autre contenu et le fichier est nommé dans `report['files_unavailable']`. Au bout de dix fichiers de ce type, la source ne sert plus le contenu des fichiers : l’import cesse de payer le délai pour les fichiers restants et le dit une fois dans les messages.
+
+Un lien Markdown vers un objet hors import conservait son adresse `anytype://`, morte dans la destination. Il conserve désormais ses mots et perd le lien, exactement comme une mention non reprise. Une ligne d’instruction de template terminée par le marqueur `(@)` est retirée, et un titre portant une vraie étiquette avant ce marqueur conserve l’étiquette. `plan['clean_template_hints'] = False` désactive ce comportement.
+
+## Faits de destination confirmés par cette migration
+
+Les types intégrés sont statiques. `page` et `dataview` refusent une nouvelle propriété avec `type.registered`. Une page source porteuse de propriétés a besoin de son propre type dans la destination.
+
+Une collection n’a pas de corps : lui en écrire un renvoie `dataset.not_declared`. Une page portail ne peut donc pas être une collection.
+
+L’appartenance se propage aux collections ancêtres : les sous-collections donnent des vues par domaine sans aucun filtre.
+
+Une vue en ligne lit une collection, jamais un type, et a besoin de son enveloppe `<!-- any:block -->` dans le corps, autour du lien vers la collection. L’enregistrement de vue seul ne dessine rien.
+
+Les blocs créés par un import refusent l’édition bloc par bloc avec `blocks.not_found`, même avec l’identifiant renvoyé par le serveur lui-même. Seule l’édition du texte entier fonctionne sur eux.
+
+La page qui s’ouvre au clic sur un espace n’est pas modifiable par l’API.
+
+Il n’existe pas d’état annulé pour une tâche : un statut source annulé devient terminé, plus une note.

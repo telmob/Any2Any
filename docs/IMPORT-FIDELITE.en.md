@@ -95,3 +95,33 @@ Cleanup can remove all resume mappings or data exclusive to the last completed A
 The chat option creates native chat objects without source titles, icons or messages and verifies their target type. Legacy archive plans remain supported but are no longer the action of this option. Collection emoji/image icons are restored. Technical object_type and target_object_type identities are excluded while preserving homonymous custom properties. Synchronization mode is disabled. Untranslatable relation restrictions list the types without target collections.
 
 The audio_genre error occurred on another PC; the user deferred investigation unless it recurs. No live data repairs or writes were performed during this work.
+
+## Fidelity fixes from a full space migration
+
+A complete Anytype space of 985 objects was migrated and then repaired by hand in December 2026. Each repair became a behaviour of the converter.
+
+A bookmark block renders a bookmark *object*. When that object is inside the import perimeter the body links the object, so the destination draws the card and the backlink appears on its own. The bare web address is kept only for an object left outside the perimeter, and the incompatibility is still reported.
+
+A native template only displays the properties that already hold a saved value. Once the source values are mirrored, every remaining column of the collections owning the template receives its empty value, so an object created from that template is born with its fields visible. Nothing is invented. The `url`, `email`, `phone`, `number` and `date` formats are skipped because the server refuses an empty value for them instead of ignoring it.
+
+A type without any template in the source leaves the creation button of its collection empty, and an object created by hand is born outside the directory and without its columns. An empty native template is minted for such a type, filed in the same collections as that type's objects and carrying the same columns. Files, collections and system types are excluded. `plan['blank_templates'] = False` turns this off.
+
+A file whose bytes were never downloaded on this device makes Anytype hold the connection open. Downloads give up after fifteen seconds and raise `FileUnavailable`, which means missing file, not broken API: the object keeps its other content and the file is named in `report['files_unavailable']`. After ten such files the source is no longer serving file content, the run stops paying the timeout for the remaining files and says so once in the import messages.
+
+A Markdown link to an object outside the import used to keep its `anytype://` address, dead in the destination. It now keeps its words and loses the link, exactly like an unmapped mention. A template instruction line ending with the `(@)` marker is removed, and a heading carrying a real label before that marker keeps the label. `plan['clean_template_hints'] = False` turns this off.
+
+## Destination facts confirmed by that migration
+
+Built-in types are static. `page` and `dataview` refuse a new property with `type.registered`. A source page carrying properties needs a type of its own in the destination.
+
+A collection has no body: writing one returns `dataset.not_declared`. A portal page therefore cannot be a collection.
+
+Membership propagates to ancestor collections, so sub-collections give per-area views without any filter.
+
+An inline view reads a collection, never a type, and needs its `<!-- any:block -->` envelope in the body around the link to the collection. The view record alone draws nothing.
+
+Blocks created by an import refuse per-block editing with `blocks.not_found`, even with the identifier the server itself returned. Only a whole-body text edit works on them.
+
+The page that opens when a space is clicked cannot be written through the API.
+
+There is no cancelled state for a task: a cancelled source status becomes done plus a note.
