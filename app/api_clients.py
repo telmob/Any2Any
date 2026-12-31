@@ -464,6 +464,24 @@ def _segment(value):
     return urllib.parse.quote(str(value), safe='')
 
 
+OWNER_PREFIX = 'type:'
+
+
+def owner_path(owner):
+    """Collection ou type : un propriétaire de propriétés, deux routes.
+
+    Un identifiant de collection voyage nu, comme depuis toujours. Un
+    propriétaire de type est préfixé « type: » par l'appelant, et c'est ce
+    préfixe — jamais une heuristique sur la forme de l'identifiant — qui
+    choisit la route. Les deux familles exposent les mêmes routes de
+    propriétés côté Anytwo.
+    """
+    text = str(owner)
+    if text.startswith(OWNER_PREFIX):
+        return 'types', _segment(text[len(OWNER_PREFIX):])
+    return 'collections', _segment(text)
+
+
 def target_write(api: Anytwo, path, body, *, method='POST', timeout=25):
     return local_get(api.port, f'/v1{path}', method=method, body=body, timeout=timeout)
 
@@ -482,30 +500,41 @@ def create_collection(api: Anytwo, sid, name, xkey):
     return str(cid)
 
 
-def create_object(api: Anytwo, sid, name, collections, emoji=None, icon_warnings=None):
+def create_object(api: Anytwo, sid, name, collections, emoji=None, icon_warnings=None,
+                  type_key='page'):
     # The exact object-emoji field is client-version dependent. We only attempt
     # the intrinsic value (never put an icon in the content) and retry safely
     # when the engine rejects this optional field.
-    base = {'type': 'page', 'collections': list(dict.fromkeys(collections)),
+    base = {'type': str(type_key or 'page'), 'collections': list(dict.fromkeys(collections)),
             'initialProperties': {'any': {'name': name}}}
+
+    def send(body):
+        answer = target_write(api, f'/spaces/{_segment(sid)}/objects', body)
+        oid = answer.get('objectId')
+        if not oid:
+            raise APIError('Création de l’objet : ID absent de la réponse.')
+        return str(oid)
+
     if emoji:
         candidate = json.loads(json.dumps(base))
         candidate['initialProperties']['any']['icon'] = emoji
         try:
-            answer = target_write(api, f'/spaces/{_segment(sid)}/objects', candidate)
-            oid = answer.get('objectId')
-            if not oid:
-                raise APIError('Création de l’objet : ID absent de la réponse.')
-            return str(oid)
+            return send(candidate)
         except APIError as exc:
-            if exc.status not in (400, 422):
+            if exc.status not in (400, 404, 422):
                 raise
             if icon_warnings is not None:
                 icon_warnings.append('Icône emoji non reconnue par l’API Anytwo ; non ajoutée au contenu')
-    answer = target_write(api, f'/spaces/{_segment(sid)}/objects', base)
-    oid = answer.get('objectId')
-    if not oid: raise APIError('Création de l’objet : ID absent de la réponse.')
-    return str(oid)
+    try:
+        return send(base)
+    except APIError as exc:
+        # A destination that does not know the mirrored type must not cost the
+        # object itself: it is created as a page and the report says so.
+        if base['type'] == 'page' or exc.status not in (400, 404, 422):
+            raise
+        if icon_warnings is not None:
+            icon_warnings.append('Type « ' + base['type'] + ' » refusé par Anytwo : objet créé en page')
+        return send({**base, 'type': 'page'})
 
 
 def add_membership(api: Anytwo, sid, oid, cid):
@@ -513,7 +542,8 @@ def add_membership(api: Anytwo, sid, oid, cid):
 
 
 def list_columns(api: Anytwo, sid, cid):
-    return unwrap_list(local_get(api.port, f'/v1/spaces/{_segment(sid)}/collections/{_segment(cid)}/properties', timeout=12), 'properties')
+    kind, owner = owner_path(cid)
+    return unwrap_list(local_get(api.port, f'/v1/spaces/{_segment(sid)}/{kind}/{owner}/properties', timeout=12), 'properties')
 
 
 def add_column(api: Anytwo, sid, cid, name, xkey, kind, fmt=None):
@@ -522,20 +552,23 @@ def add_column(api: Anytwo, sid, cid, name, xkey, kind, fmt=None):
         payload['xFormat'] = fmt
         source_settings=json.loads((fmt.get('any2any') or {}).get('sourceSettings') or '{}')
         if source_settings.get('description'):payload['description']=source_settings['description']
-    data = target_write(api, f'/spaces/{_segment(sid)}/collections/{_segment(cid)}/properties', payload)
+    kind, owner = owner_path(cid)
+    data = target_write(api, f'/spaces/{_segment(sid)}/{kind}/{owner}/properties', payload)
     pid = data.get('propId')
     if not pid: raise APIError('Création de la propriété : ID absent de la réponse.')
     return str(pid)
 
 
 def set_column_value(api: Anytwo, sid, oid, cid, prop_id, value):
-    target_write(api, f'/spaces/{_segment(sid)}/properties/{_segment(oid)}/set/{_segment(cid)}',
+    _, owner = owner_path(cid)
+    target_write(api, f'/spaces/{_segment(sid)}/properties/{_segment(oid)}/set/{owner}',
                  {'patch': {prop_id: value}})
 
 
 def delete_column(api: Anytwo, sid, cid, prop_id):
     """Remove a column created by the importer (never a user-owned column)."""
-    return target_write(api, f'/spaces/{_segment(sid)}/collections/{_segment(cid)}/properties/{_segment(prop_id)}',
+    kind, owner = owner_path(cid)
+    return target_write(api, f'/spaces/{_segment(sid)}/{kind}/{owner}/properties/{_segment(prop_id)}',
                         None, method='DELETE')
 
 

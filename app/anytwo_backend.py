@@ -10,7 +10,7 @@ from api_clients import (
     APIError, Anytwo, target_write, create_space, create_collection,
     create_object, add_membership, list_columns, add_column, set_column_value,
     delete_column, set_markdown, append_markdown, attach_file, get_file_info, create_editor_block,
-    local_get, local_binary, unwrap_list, _segment,
+    local_get, local_binary, unwrap_list, owner_path, _segment,
 )
 
 def server_version(api):
@@ -28,18 +28,23 @@ __all__=[
     'APIError','Anytwo','target_write','create_space','create_collection',
     'create_object','add_membership','list_columns','add_column','set_column_value',
     'delete_column','set_markdown','append_markdown','attach_file','get_file_info','create_editor_block',
-    'local_get','local_binary','unwrap_list','_segment','set_space_icon',
-    'create_template','set_default_template',
+    'local_get','local_binary','unwrap_list','owner_path','_segment','set_space_icon',
+    'create_template','set_default_template','set_type_default_template',
 ]
 
 
-def create_template(api, sid, name, collections, emoji=None):
-    """The native client identifies templates by their reserved collection."""
+def create_template(api, sid, name, collections, emoji=None, type_key='page'):
+    """The native client identifies templates by their reserved collection.
+
+    A template is an object like any other: when the imported type is
+    mirrored, its template must BE that type, otherwise the creation button
+    of the type offers a page and the new object loses its columns.
+    """
     properties = {'any': {'name': name}, 'template': {'title': name, 'version': 1}}
     if emoji:
         properties['any']['icon'] = emoji
     result = target_write(api, f'/spaces/{_segment(sid)}/objects', {
-        'type': 'page', 'collections': list(dict.fromkeys([*collections, 'template'])),
+        'type': str(type_key or 'page'), 'collections': list(dict.fromkeys([*collections, 'template'])),
         'initialProperties': properties})
     if not result.get('objectId'):
         raise APIError('Création du template : identifiant cible absent.')
@@ -56,6 +61,16 @@ def set_default_template(api, sid, cid, template_id, *, preserve_existing=False)
     saved = local_get(api.port, '/v1'+path)
     if (saved.get('meta') or {}).get('defaultTemplate') != template_id:
         raise APIError('Le template par défaut n’a pas pu être confirmé.')
+
+
+def set_type_default_template(api, sid, type_handle, template_id):
+    """Le template par défaut d'un type suit la forme de celui d'une collection."""
+    path = f'/spaces/{_segment(sid)}/types/{_segment(type_handle)}'
+    target_write(api, path, {'meta': {'defaultTemplate': template_id}}, method='PATCH')
+    saved = local_get(api.port, '/v1' + path)
+    record = saved.get('type') if isinstance(saved.get('type'), dict) else saved
+    if (record.get('meta') or {}).get('defaultTemplate') != template_id:
+        raise APIError('Le template par défaut du type n’a pas pu être confirmé.')
 
 
 def set_space_icon(api,sid,name,content,mime):

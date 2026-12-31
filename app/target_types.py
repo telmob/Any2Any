@@ -1,0 +1,305 @@
+"""Miroir des types : un type source devient un vrai type de destination.
+
+Anytype déclare ce qu'un objet EST sur son type. L'importeur, lui, créait
+chaque objet en `page` et transformait le type source en collection : tout
+arrivait identique, et seule l'appartenance disait Note, Livre ou Film.
+
+Ce module crée le type côté Anytwo quand le build de destination le
+permet, le réutilise quand il existe déjà, et se déclare indisponible
+sinon — l'import continue alors exactement comme avant. Il ne décide
+d'aucune organisation : il recopie le vocabulaire de la source, quel que
+soit l'Anytype importé et dans quelque langue qu'il soit rédigé.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import unicodedata
+
+import target_contract
+from anytwo_backend import (APIError, _segment, list_columns, local_get,
+                            target_write, unwrap_list)
+
+# Un type listé doit porter une icône, et l'icône d'un type est un glyphe
+# Lucide — jamais un emoji : le sélecteur de types du client n'en affiche
+# aucun. L'emoji du type source reste donc dans le rapport.
+FALLBACK_GLYPH = 'shapes'
+
+# Clé de type source -> glyphe. Les clés sont celles d'Anytype ; les mots
+# couvrent les noms rédigés en anglais, français, portugais, espagnol et
+# allemand, car la source peut être l'Anytype de n'importe qui.
+GLYPH_TABLE = (
+    ('sticky-note', 'note', 'notes', 'nota', 'notas', 'notiz', 'notizen', 'anotacao'),
+    ('file-text', 'page', 'pages', 'pagina', 'paginas', 'seite', 'document', 'documento', 'dokument'),
+    ('list-checks', 'task', 'tasks', 'tache', 'taches', 'tarefa', 'tarefas', 'tarea', 'aufgabe', 'todo'),
+    ('bookmark', 'bookmark', 'bookmarks', 'favori', 'favoris', 'favorito', 'favoritos', 'lesezeichen', 'marcador'),
+    ('library', 'collection', 'collections', 'colecao', 'sammlung'),
+    ('layers', 'set', 'sets', 'ensemble', 'conjunto'),
+    ('user', 'profile', 'person', 'people', 'human', 'participant', 'perfil', 'pessoa', 'pessoas',
+     'personne', 'persona', 'profil', 'person_de', 'kontakt_person'),
+    ('contact', 'contact', 'contacts', 'contato', 'contatos', 'contacto', 'kontakt'),
+    ('building', 'company', 'companies', 'organization', 'organisation', 'empresa', 'empresas',
+     'entreprise', 'unternehmen', 'firma'),
+    ('folder', 'project', 'projects', 'projet', 'projeto', 'projetos', 'proyecto', 'projekt'),
+    ('target', 'goal', 'goals', 'objective', 'objectif', 'meta', 'metas', 'objetivo', 'ziel'),
+    ('lightbulb', 'idea', 'ideas', 'idee', 'ideia', 'ideias', 'idea_es'),
+    ('book', 'book', 'books', 'livre', 'livres', 'livro', 'livros', 'libro', 'buch', 'reading'),
+    ('film', 'movie', 'movies', 'film', 'films', 'filme', 'filmes', 'pelicula', 'cinema'),
+    ('tv', 'series', 'serie', 'series_tv', 'show', 'shows'),
+    ('video', 'video', 'videos', 'videoclip'),
+    ('music', 'audio', 'music', 'musique', 'musica', 'musik', 'song', 'album'),
+    ('image', 'image', 'images', 'imagem', 'imagen', 'bild', 'photo', 'foto', 'fotos'),
+    ('file', 'file', 'files', 'fichier', 'arquivo', 'arquivos', 'datei', 'archivo'),
+    ('utensils', 'recipe', 'recipes', 'recette', 'receita', 'receitas', 'rezept', 'meal', 'refeicao'),
+    ('plane', 'travel', 'trip', 'voyage', 'viagem', 'viagens', 'viaje', 'reise', 'vacation', 'ferias'),
+    ('map-pin', 'place', 'places', 'location', 'lieu', 'local', 'locais', 'lugar', 'ort'),
+    ('map', 'area', 'areas', 'zone', 'gebiet'),
+    ('dumbbell', 'workout', 'training', 'treino', 'treinos', 'entrainement', 'exercise',
+     'exercicio', 'sport', 'gym'),
+    ('graduation-cap', 'course', 'courses', 'cours', 'curso', 'cursos', 'class', 'classe', 'aula',
+     'aulas', 'lesson', 'licao', 'kurs', 'study', 'estudo'),
+    ('users', 'meeting', 'meetings', 'reunion', 'reuniao', 'reunioes', 'besprechung', 'call'),
+    ('calendar-days', 'diary', 'journal', 'daily', 'tagebuch', 'diario', 'agenda'),
+    ('calendar', 'event', 'events', 'evenement', 'evento', 'eventos', 'veranstaltung'),
+    ('newspaper', 'article', 'articles', 'artigo', 'artigos', 'artikel', 'post', 'blog'),
+    ('link', 'link', 'links', 'lien', 'enlace'),
+    ('quote', 'quote', 'quotes', 'citation', 'citacao', 'zitat'),
+    ('repeat', 'habit', 'habits', 'habitude', 'habito', 'routine', 'review', 'revisao', 'cycle', 'ciclo'),
+    ('receipt', 'expense', 'expenses', 'invoice', 'facture', 'despesa', 'fatura', 'rechnung'),
+    ('wallet', 'budget', 'orcamento', 'finance', 'financa', 'konto'),
+    ('package', 'product', 'produit', 'produto', 'produkt', 'inventory', 'inventario'),
+    ('gamepad-2', 'game', 'games', 'jeu', 'jogo', 'jogos', 'juego', 'spiel'),
+    ('mic', 'podcast', 'podcasts', 'interview'),
+    ('archive', 'resource', 'resources', 'ressource', 'recurso', 'recursos', 'material'),
+    ('git-branch', 'pipeline', 'pipelines', 'workflow', 'processo', 'process'),
+    ('landmark', 'pillar', 'pilar', 'pilares', 'pillars', 'domain', 'dominio'),
+    ('server', 'server', 'serveur', 'servidor', 'infra'),
+    ('cpu', 'device', 'devices', 'appareil', 'dispositivo', 'gerat', 'hardware'),
+    ('code', 'code', 'snippet', 'script', 'repository', 'repo'),
+    ('sprout', 'plant', 'plante', 'planta', 'garden', 'jardim', 'pflanze'),
+    ('globe', 'country', 'pays', 'pais', 'land', 'website', 'site'),
+    ('heart-pulse', 'health', 'sante', 'saude', 'salud', 'gesundheit'),
+    ('pill', 'medicine', 'medicament', 'remedio', 'medikament'),
+    ('car', 'car', 'voiture', 'carro', 'auto', 'vehicle', 'veiculo'),
+    ('house', 'home', 'maison', 'casa', 'haus', 'property', 'imovel'),
+    ('key-round', 'password', 'motdepasse', 'senha', 'credential', 'passwort'),
+    ('help-circle', 'question', 'questions', 'pergunta', 'frage', 'faq'),
+    ('gavel', 'decision', 'decisions', 'decisao', 'entscheidung'),
+)
+
+KEY_GLYPHS = {word: glyph for glyph, *words in GLYPH_TABLE for word in words}
+
+# Dernier recours : la mise en page que la source déclare, quand ni la clé
+# ni le nom ne disent rien.
+LAYOUT_GLYPHS = {'note': 'sticky-note', 'todo': 'list-checks', 'bookmark': 'bookmark',
+                 'profile': 'user', 'participant': 'user', 'collection': 'library',
+                 'set': 'layers', 'file': 'file', 'image': 'image', 'video': 'video',
+                 'audio': 'music', 'pdf': 'file-text', 'basic': 'file-text'}
+
+# Poignées déjà prises dans l'espace de noms partagé types / collections :
+# un xKey qui en heurte une est refusé par le serveur.
+RESERVED_KEYS = {'any', 'spaceindex', 'type', 'collection', 'page', 'dataview', 'miniapp',
+                 'bin', 'template', 'id', 'author', 'createdat', 'modifiedat', 'modifiedby',
+                 'spaceid', 'task', 'wiki', 'person', 'contact', 'profile', 'bookmark',
+                 'meeting', 'journal', 'deal', 'crm', 'general', 'overview'}
+
+# Un type n'a pas de sens pour ces objets : le client ne propose jamais de
+# bouton de création pour un fichier ou un objet système.
+UNMIRRORED_TYPES = {'template', 'objecttype', 'object_type', 'relation', 'relationoption',
+                    'space', 'dashboard', 'date', 'chat', 'chatderived', 'participant',
+                    'spaceview', 'missingobject', 'bundledrelation', 'bundledtype'}
+
+
+def normalize_word(value) -> str:
+    text = unicodedata.normalize('NFKD', str(value or '')).encode('ascii', 'ignore').decode().lower()
+    return re.sub(r'[^a-z0-9]+', '', text)
+
+
+def xkey_slug(value, suffix='') -> str:
+    text = unicodedata.normalize('NFKD', str(value or '')).encode('ascii', 'ignore').decode().lower()
+    text = re.sub(r'[^a-z0-9]+', '_', text).strip('_')[:40] or 'type'
+    if suffix:
+        text = (text + '_' + hashlib.sha1(str(suffix).encode()).hexdigest()[:7])
+    return text[:63]
+
+
+def glyph_for(key, name='', layout='') -> str:
+    """Un glyphe Lucide qui dit ce que le type EST, jamais une couleur."""
+    for candidate in (normalize_word(key), normalize_word(name)):
+        if candidate and candidate in KEY_GLYPHS:
+            return KEY_GLYPHS[candidate]
+    for token in re.split(r'[^0-9a-zA-ZÀ-ɏ]+', str(name or '')):
+        word = normalize_word(token)
+        if word and word in KEY_GLYPHS:
+            return KEY_GLYPHS[word]
+    return LAYOUT_GLYPHS.get(normalize_word(layout).replace('_', ''), FALLBACK_GLYPH)
+
+
+def mirrored(key, layout='') -> bool:
+    return normalize_word(key) not in UNMIRRORED_TYPES and normalize_word(layout) not in UNMIRRORED_TYPES
+
+
+class TypeMirror:
+    """Les types de destination, créés une fois et réutilisés ensuite."""
+
+    def __init__(self, api, sid, *, create_once=None, warn=None, enabled=True):
+        self.api = api
+        self.sid = sid
+        self.enabled = bool(enabled)
+        self.create_once = create_once or (lambda kind, key, operation: operation())
+        self.warn = warn or (lambda message: None)
+        self.rows = {}          # clé de type source -> ligne de destination
+        self.owners = {}        # clé de type source -> propriétaire de propriétés
+        self._existing = None
+        self._state = None
+        self._detail = ''
+
+    # --- disponibilité ---------------------------------------------------
+    def state(self) -> str:
+        """'ok', 'absent' (build sans types) ou 'off' (option décochée)."""
+        if not self.enabled:
+            return 'off'
+        if self._state:
+            return self._state
+        announced = target_contract.supports(self.api, 'types_create')
+        if announced is False:
+            self._state = 'absent'
+            self._detail = 'Le contrat local n’annonce pas la création de types'
+            return self._state
+        try:
+            self.existing()
+            self._state = 'ok'
+        except APIError as exc:
+            if exc.status in (404, 405, 501):
+                self._state = 'absent'
+                self._detail = 'Types indisponibles sur ce build Anytwo : ' + str(exc)
+            else:
+                raise
+        return self._state
+
+    @property
+    def detail(self) -> str:
+        return self._detail
+
+    def existing(self) -> dict:
+        if self._existing is None:
+            rows = unwrap_list(local_get(self.api.port,
+                                         f'/v1/spaces/{_segment(self.sid)}/types', timeout=12), 'types')
+            index = {}
+            for row in rows:
+                identifier = str(row.get('id') or row.get('typeId') or '')
+                xkey = str(row.get('xKey') or row.get('x_key') or row.get('key') or '')
+                name = str(row.get('name') or '')
+                entry = {'id': identifier, 'xkey': xkey, 'name': name,
+                         'hidden': bool(row.get('hidden'))}
+                if not identifier and not xkey:
+                    continue
+                if xkey:
+                    index['xkey:' + xkey.casefold()] = entry
+                if name:
+                    index.setdefault('name:' + name.casefold(), entry)
+            self._existing = index
+        return self._existing
+
+    # --- création --------------------------------------------------------
+    def candidates(self, key, name):
+        base = xkey_slug(name or key)
+        proposals = [base]
+        if base.casefold() in RESERVED_KEYS:
+            proposals = []
+        proposals.append(xkey_slug((name or key), 'type:' + str(key)))
+        seen = []
+        for proposal in proposals:
+            if proposal and proposal not in seen and proposal.casefold() not in RESERVED_KEYS:
+                seen.append(proposal)
+        return seen or [xkey_slug('type', 'type:' + str(key))]
+
+    def _post(self, name, xkey, glyph):
+        body = {'name': name, 'xKey': xkey}
+        if glyph:
+            body['icon'] = {'glyph': glyph}
+        answer = target_write(self.api, f'/spaces/{_segment(self.sid)}/types', body)
+        identifier = str(answer.get('typeId') or answer.get('id') or answer.get('type_id') or '')
+        if not identifier:
+            raise APIError('Création du type : identifiant absent de la réponse.')
+        return {'id': identifier,
+                'xkey': str(answer.get('xKey') or answer.get('x_key') or xkey),
+                'name': name, 'created': True, 'glyph': glyph}
+
+    def create(self, key, name, glyph):
+        """Essaye chaque xKey libre, et le type sans icône si elle est refusée.
+
+        Un refus 400 / 409 / 422 ne dit pas toujours lequel des deux champs
+        a déplu : on épuise les icônes pour un xKey avant de passer au
+        suivant, et tout autre statut remonte immédiatement.
+        """
+        last = None
+        for xkey in self.candidates(key, name):
+            for icon in ([glyph, FALLBACK_GLYPH, ''] if glyph else ['']):
+                try:
+                    return self._post(name, xkey, icon)
+                except APIError as exc:
+                    last = exc
+                    if exc.status not in (400, 409, 422):
+                        raise
+        raise last if last else APIError('Création du type impossible.')
+
+    def ensure(self, key, name='', *, layout='', emoji=''):
+        """Le type de destination pour une clé de type source, ou None."""
+        key = str(key or '')
+        if key in self.rows:
+            return self.rows[key]
+        if self.state() != 'ok' or not mirrored(key, layout):
+            return None
+        label = str(name or key).strip() or key
+        found = (self.existing().get('xkey:' + xkey_slug(label).casefold())
+                 or self.existing().get('name:' + label.casefold()))
+        if found and found.get('id'):
+            row = {**found, 'created': False, 'source_key': key, 'emoji': emoji}
+        else:
+            glyph = glyph_for(key, label, layout)
+            try:
+                created = self.create_once('types', key, lambda: self.create(key, label, glyph))
+            except (APIError, TypeError, ValueError, KeyError) as exc:
+                self.warn('Type « ' + label + ' » non créé dans Anytwo : ' + str(exc))
+                return None
+            row = {**created, 'source_key': key, 'emoji': emoji}
+            self.existing()['xkey:' + row['xkey'].casefold()] = row
+        self.rows[key] = row
+        return row
+
+    # --- propriétés ------------------------------------------------------
+    def owner(self, key):
+        """Poignée de propriétaire pour les colonnes portées par le type.
+
+        Le xKey passe en premier : c'est la seule poignée de type dont
+        l'écriture de valeurs est prouvée côté serveur (le groupe « any »
+        voyage ainsi depuis toujours). L'identifiant sert de repli, et la
+        réponse est mémorisée après lecture réelle des colonnes.
+        """
+        key = str(key or '')
+        if key in self.owners:
+            return self.owners[key]
+        row = self.rows.get(key)
+        if not row:
+            return None
+        for handle in (row.get('xkey'), row.get('id')):
+            if not handle:
+                continue
+            try:
+                list_columns(self.api, self.sid, 'type:' + str(handle))
+            except APIError as exc:
+                if exc.status in (400, 404, 405):
+                    continue
+                raise
+            self.owners[key] = 'type:' + str(handle)
+            return self.owners[key]
+        self.owners[key] = None
+        self.warn('Colonnes portées par le type indisponibles : les propriétés restent sur la collection')
+        return None
+
+    def report_rows(self):
+        return [{'source_key': key, 'target_id': row.get('id'), 'xkey': row.get('xkey'),
+                 'name': row.get('name'), 'created': bool(row.get('created')),
+                 'glyph': row.get('glyph'), 'source_emoji': row.get('emoji') or ''}
+                for key, row in sorted(self.rows.items())]
