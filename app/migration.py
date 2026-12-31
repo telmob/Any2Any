@@ -1970,6 +1970,7 @@ class Engine(ResumeSupport):
                 except (APIError,KeyError,ValueError,TypeError) as exc:
                     r['errors'].append(f'Propriété « {name} » : {exc}')
         self.templates.mirror_values()
+        self.templates.seed_blank_properties()
         # Third pass: views and page bodies use the complete property/id mapping.
         converter=ViewConverter(self.property_bindings,self.mapping,
             {k[5:]:v for k,v in self.col_cache.items() if k.startswith('type:')},metadata,anytype_controls=True)

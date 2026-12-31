@@ -1,13 +1,30 @@
 """Read Anytype templates and attach native Anytwo templates to imported owners."""
 from copy import deepcopy
 
-from anytwo_backend import APIError, set_column_value, set_default_template
+from anytwo_backend import APIError, list_columns, set_column_value, set_default_template
 from source_views import source_value, MISSING
 
 
 def is_template(doc):
     return (doc.get('kind') in ('template', 'bundled_template')
             or doc.get('type') == 'template' or bool(doc.get('template_for')))
+
+# A native Anytwo template only displays the properties that hold a saved
+# value. Anytype templates carry two or three, so an imported template opens
+# almost naked while its collection declares twenty columns.
+BLANK_VALUES = {'string': '', 'boolean': False, 'array': []}
+# Anytwo refuses an empty value for these formats instead of ignoring it.
+UNSEEDABLE_FORMATS = {'url', 'email', 'phone', 'number', 'date', 'datetime'}
+
+
+def blank_value(column):
+    """Empty value that makes a property visible without inventing content."""
+    form = column.get('xFormat') if isinstance(column.get('xFormat'), dict) else {}
+    if str(form.get('type') or '') in UNSEEDABLE_FORMATS:
+        return MISSING
+    if column.get('kind') not in BLANK_VALUES:
+        return MISSING
+    return deepcopy(BLANK_VALUES[column['kind']])
 
 
 class Templates:
@@ -16,6 +33,8 @@ class Templates:
         self.rows = {}
         self.warnings = set()
         self.collection_templates = {}
+        self.mirrored = set()
+        self.seeded = []
 
     def write_value(self, *args):
         writer=getattr(type(self.engine),'resume_write_property',None)
@@ -125,8 +144,44 @@ class Templates:
                             keys = {opt['name']:key for key,opt in form.get('options', {}).items()}
                             value = [keys[saved['form']['options'][key]['name']] for key in value]
                         self.write_value(engine.target, engine.dest_sid, engine.mapping[oid], cid, pid, value)
+                        self.mirrored.add((oid, cid, str(pid)))
                     except (APIError, KeyError, TypeError, ValueError) as exc:
                         result['errors'].append('Propriété de template non reproduite : '+str(exc))
+
+    def seed_blank_properties(self):
+        """Give an imported template every column of the collections it belongs to.
+
+        Nothing is invented: the value written is the empty one for its kind,
+        and a property that already holds a source value is never touched.
+        Formats Anytwo refuses to leave empty are skipped, so a date or a
+        number simply stays absent from the template.
+        """
+        engine = self.engine
+        for oid in self.rows:
+            if isinstance(getattr(engine, '_skip', None), set) and oid in engine._skip: continue
+            target = engine.mapping.get(oid)
+            if not target: continue
+            written = set(engine.written_properties.get(oid, {}))
+            for cid in sorted(engine.memberships.get(oid, set())):
+                if not cid: continue
+                try:
+                    columns = list_columns(engine.target, engine.dest_sid, cid)
+                except (APIError, TypeError, ValueError, KeyError) as exc:
+                    self.warnings.add('Propriétés du template non complétées : ' + str(exc))
+                    continue
+                for column in columns:
+                    pid = str(column.get('id') or '')
+                    if not pid or cid + '.' + pid in written or (oid, cid, pid) in self.mirrored:
+                        continue
+                    value = blank_value(column)
+                    if value is MISSING: continue
+                    try:
+                        self.write_value(engine.target, engine.dest_sid, target, cid, pid, value)
+                        self.seeded.append({'source_id': oid, 'collection_id': cid,
+                                            'property_id': pid, 'name': column.get('name')})
+                    except (APIError, TypeError, ValueError, KeyError) as exc:
+                        self.warnings.add('Propriété de template non initialisée : ' + str(exc))
+        return self.seeded
 
     def defaults(self, entries, docs):
         engine = self.engine
@@ -186,6 +241,6 @@ class Templates:
                                      {'id':engine.mapping[templates[0]], 'version':1})
                 except APIError as exc:
                     self.warnings.add('Référence au template non appliquée : '+str(exc))
-        engine.report['templates'] = {'defaults':installed, 'objects':[
+        engine.report['templates'] = {'defaults':installed, 'seeded':self.seeded, 'objects':[
             {'source_id':oid, 'target_id':engine.mapping.get(oid), 'template_for':row['template_for']}
             for oid,row in self.rows.items()]}

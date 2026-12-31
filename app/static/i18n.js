@@ -1610,6 +1610,14 @@
     "Template property not reproduced:",
     "Vorlageneigenschaft nicht übernommen:"
   ],
+  "Propriété de template non initialisée :": [
+    "Template property not initialized:",
+    "Vorlageneigenschaft nicht initialisiert:"
+  ],
+  "Propriétés du template non complétées :": [
+    "Template properties not completed:",
+    "Vorlageneigenschaften nicht vervollständigt:"
+  ],
   "Pagination du chat incomplète :": [
     "Chat pagination incomplete:",
     "Chat-Seitennavigation unvollständig:"
