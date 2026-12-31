@@ -1619,6 +1619,18 @@
     "Blank template not created:",
     "Leere Vorlage nicht erstellt:"
   ],
+  "Propriété de template non initialisée : {}": [
+    "Template property not initialized: {}",
+    "Vorlageneigenschaft nicht initialisiert: {}"
+  ],
+  "Propriétés du template non complétées : {}": [
+    "Template properties not completed: {}",
+    "Vorlageneigenschaften nicht vervollständigt: {}"
+  ],
+  "Template vierge non créé : {}": [
+    "Blank template not created: {}",
+    "Leere Vorlage nicht erstellt: {}"
+  ],
   "Fichier non disponible localement : aucune réponse en {} s": [
     "File not available locally: no answer within {} s",
     "Datei lokal nicht verfügbar: keine Antwort innerhalb von {} s"
