@@ -459,7 +459,8 @@ function plan(){
     language:(window.Any2AnyI18n?.getLanguage?.()||'fr'),
     files:$('files-option').checked,follow_links:S.selection.kind!=='space'&&$('links-option').checked,import_chats:$('chats-option').checked,
     clean_template_hints:$('hints-option')?!!$('hints-option').checked:true,
-    blank_templates:$('blank-templates-option')?!!$('blank-templates-option').checked:true};
+    blank_templates:$('blank-templates-option')?!!$('blank-templates-option').checked:true,
+    mirror_types:$('types-option')?!!$('types-option').checked:true};
 }
 
 function updateImportButton(){

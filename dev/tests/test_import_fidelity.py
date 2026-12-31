@@ -273,7 +273,7 @@ class FidelityOptionsUiTests(unittest.TestCase):
 
     def test_both_options_are_offered_and_checked_by_default(self):
         html = self.read('app/static/index.html')
-        for ident in ('hints-option', 'blank-templates-option'):
+        for ident in ('hints-option', 'blank-templates-option', 'types-option'):
             self.assertIn('id="%s" checked' % ident, html)
 
     def test_the_plan_carries_both_options(self):
@@ -283,29 +283,35 @@ class FidelityOptionsUiTests(unittest.TestCase):
         # A screen without the checkbox keeps the engine default instead of false.
         self.assertIn("?!!$('hints-option').checked:true", script)
         self.assertIn("?!!$('blank-templates-option').checked:true", script)
+        self.assertIn("mirror_types:$('types-option')", script)
+        self.assertIn("?!!$('types-option').checked:true", script)
 
     def test_the_labels_and_the_dry_run_lines_are_translated(self):
         catalog = self.read('app/static/i18n.js')
         html = self.read('app/static/index.html')
         for label in ('Nettoyer les restes de template',
-                      'Créer un template vierge pour les types sans template'):
+                      'Créer un template vierge pour les types sans template',
+                      'Recréer les types de la source dans Anytwo'):
             self.assertIn(label, html)
             self.assertIn('"%s": [' % label, catalog)
         for line in ('FIDÉLITÉ : restes de template conservés tels quels (option désactivée).',
-                     'FIDÉLITÉ : aucun template vierge créé (option désactivée).'):
+                     'FIDÉLITÉ : aucun template vierge créé (option désactivée).',
+                     'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).'):
             self.assertIn('"%s": [' % line, catalog)
 
     def test_the_dry_run_announces_what_the_options_will_do(self):
-        plan = {'clean_template_hints': False, 'blank_templates': True}
+        plan = {'clean_template_hints': False, 'blank_templates': True, 'mirror_types': False}
         lines = [line for line in fidelity_notes(plan)]
         self.assertEqual(lines, [
             'FIDÉLITÉ : restes de template conservés tels quels (option désactivée).',
-            'FIDÉLITÉ : un template vierge sera créé pour chaque type importé sans template source.'])
+            'FIDÉLITÉ : un template vierge sera créé pour chaque type importé sans template source.',
+            'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).'])
 
     def test_the_dry_run_defaults_to_the_engine_behaviour(self):
         lines = list(fidelity_notes({}))
         self.assertTrue(lines[0].endswith('retirés des corps importés.'))
         self.assertIn('template vierge sera créé', lines[1])
+        self.assertIn('types de la source seront recréés', lines[2])
 
 if __name__ == '__main__':
     unittest.main()

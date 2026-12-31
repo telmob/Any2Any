@@ -214,10 +214,11 @@ def identify_links(document, known_ids, self_id):
 
 
 def fidelity_notes(plan):
-    """Announce, in the dry run, what the two fidelity options will do.
+    """Announce, in the dry run, what the fidelity options will do.
 
-    Both default to the engine behaviour: an import screen that predates
-    them still cleans the template leftovers and mints the blank templates.
+    All of them default to the engine behaviour: an import screen that
+    predates them still cleans the template leftovers, mints the blank
+    templates and mirrors the source types.
     """
     if plan.get('clean_template_hints', True):
         yield 'FIDÉLITÉ : lignes d’instruction et titres morts des templates Anytype retirés des corps importés.'
@@ -227,6 +228,10 @@ def fidelity_notes(plan):
         yield 'FIDÉLITÉ : un template vierge sera créé pour chaque type importé sans template source.'
     else:
         yield 'FIDÉLITÉ : aucun template vierge créé (option désactivée).'
+    if plan.get('mirror_types', True):
+        yield 'FIDÉLITÉ : les types de la source seront recréés dans Anytwo et chaque objet naîtra avec le sien.'
+    else:
+        yield 'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).'
 
 
 def simulate(anytype, inventory, plan):
