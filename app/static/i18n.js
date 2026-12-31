@@ -1619,6 +1619,18 @@
     "Blank template not created:",
     "Leere Vorlage nicht erstellt:"
   ],
+  "Fichier non disponible localement : aucune réponse en {} s": [
+    "File not available locally: no answer within {} s",
+    "Datei lokal nicht verfügbar: keine Antwort innerhalb von {} s"
+  ],
+  "Fichier non disponible localement : transferts interrompus pour cet import": [
+    "File not available locally: transfers stopped for this import",
+    "Datei lokal nicht verfügbar: Übertragungen für diesen Import gestoppt"
+  ],
+  "Transferts de fichiers interrompus : Anytype ne sert plus le contenu des fichiers (ouvrez l’espace source dans Anytype pour que les fichiers soient téléchargés localement)": [
+    "File transfers stopped: Anytype is no longer serving file content (open the source space in Anytype so the files are downloaded locally)",
+    "Dateiübertragungen gestoppt: Anytype liefert keine Dateiinhalte mehr (öffnen Sie den Quellbereich in Anytype, damit die Dateien lokal heruntergeladen werden)"
+  ],
   "Propriétés du template non complétées :": [
     "Template properties not completed:",
     "Vorlageneigenschaften nicht vervollständigt:"

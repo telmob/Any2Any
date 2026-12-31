@@ -3,11 +3,14 @@
 Each case here reproduces something a full space migration got wrong in
 December 2026 and had to be repaired by hand in the destination space.
 """
+import socket
 import unittest
 from unittest.mock import Mock, patch
 
 from anytype_templates import Templates
-from migration import bookmark_block_ref, render_blocks
+from api_clients import FileUnavailable, local_binary
+from migration import (UNAVAILABLE_FILES_GIVE_UP, Engine, bookmark_block_ref,
+                       render_blocks)
 
 
 class BookmarkBacklinkTests(unittest.TestCase):
@@ -163,6 +166,53 @@ class BlankTemplateTests(unittest.TestCase):
         _, minted, create = self.mint(engine)
         create.assert_not_called()
         self.assertEqual(minted, [])
+
+
+class UnavailableFileTests(unittest.TestCase):
+    """Anytype holds the connection open for bytes it never downloaded."""
+
+    def engine(self):
+        engine = Engine.__new__(Engine)
+        engine.source = object()
+        engine.sid = 'src'
+        engine.report = {}
+        engine.unavailable_files = set()
+        engine.files_degraded = False
+        engine.general_warnings = set()
+        return engine
+
+    def test_a_timeout_is_a_missing_file_not_a_broken_api(self):
+        with patch('urllib.request.build_opener', side_effect=socket.timeout()):
+            with self.assertRaises(FileUnavailable) as raised:
+                local_binary(31009, '/v2/spaces/s/files/f/content', timeout=15)
+        self.assertIn('15', str(raised.exception))
+
+    def test_the_file_is_named_in_the_report_and_the_import_goes_on(self):
+        engine = self.engine()
+        with patch('migration.anytype_download', side_effect=FileUnavailable('silence')):
+            with self.assertRaises(FileUnavailable):
+                engine.download_source_file('page', 'file-1', 'photo.png')
+        self.assertEqual(engine.report['files_unavailable'],
+                         [{'source_id': 'file-1', 'name': 'photo.png', 'object_id': 'page'}])
+        self.assertFalse(engine.files_degraded)
+
+    def test_the_run_stops_paying_the_timeout_once_the_source_gives_up(self):
+        engine = self.engine()
+        with patch('migration.anytype_download', side_effect=FileUnavailable('silence')) as download:
+            for index in range(UNAVAILABLE_FILES_GIVE_UP):
+                with self.assertRaises(FileUnavailable):
+                    engine.download_source_file('page', 'file-%d' % index, 'photo.png')
+            self.assertTrue(engine.files_degraded)
+            with self.assertRaises(FileUnavailable):
+                engine.download_source_file('page', 'late', 'late.png')
+            self.assertEqual(download.call_count, UNAVAILABLE_FILES_GIVE_UP)
+        self.assertTrue(engine.general_warnings)
+
+    def test_a_successful_download_is_returned_untouched(self):
+        engine = self.engine()
+        with patch('migration.anytype_download', return_value=(b'bytes', 'image/png')):
+            self.assertEqual(engine.download_source_file('page', 'file-1', 'photo.png'),
+                             (b'bytes', 'image/png'))
 
 
 if __name__ == '__main__':

@@ -28,7 +28,7 @@ import re
 import unicodedata
 from urllib.parse import quote, unquote, urlparse, parse_qs
 
-from api_clients import APIError, anytype_download, anytype_property_definitions
+from api_clients import APIError, FileUnavailable, anytype_download, anytype_property_definitions
 from anytwo_backend import (
                          create_space, create_collection, create_object, list_columns,
                          add_column, set_column_value, set_markdown, append_markdown,
@@ -57,6 +57,10 @@ KNOWN_UNSUPPORTED = {
     'bookmark': 'Bookmark enrichi',
 }
 FILE_TYPES = {'image', 'file', 'video', 'audio', 'pdf'}
+
+# Once this many files have failed to arrive, the source is no longer serving
+# file content: stop paying the timeout for every remaining file.
+UNAVAILABLE_FILES_GIVE_UP = 10
 
 # Anytype can return application/octet-stream (or a similarly generic MIME)
 # even for a recognizable CSV. In that case Anytwo may treat it as an untyped
@@ -1025,6 +1029,9 @@ class Engine(ResumeSupport):
         self.view_reports=[]
         self.view_hosts={}
         self.widget_warnings = set()
+        self.general_warnings = set()
+        self.unavailable_files = set()
+        self.files_degraded = False
         self.language=language(plan.get('language'))
         self.templates = Templates(self)
         self.type_defs={}; self.collection_reports=[]; self.results={}; self.report={'status':'running','objects':[],'errors':[], 'warnings':{},'created':{}}
@@ -1037,10 +1044,11 @@ class Engine(ResumeSupport):
         issues=Counter(issue for r in self.results.values() for issue in r['issues'])
         issues.update(issue for cr in self.collection_reports for issue in cr['issues'])
         issues.update(self.widget_warnings)
+        issues.update(self.general_warnings)
         issues.update(self.templates.warnings)
         if error:
             self.report['errors'].append(str(error))
-        self.report['status']=status or ('done' if not counters['error'] and not counters['partial'] and not self.widget_warnings and not self.templates.warnings else 'partial')
+        self.report['status']=status or ('done' if not counters['error'] and not counters['partial'] and not self.widget_warnings and not self.general_warnings and not self.templates.warnings else 'partial')
         self.report.update(source='anytype',source_space=self.sid,target_space=self.dest_sid)
         self.report['objects']=[{'name':r['name'],'source_id':oid,'target_id':r['target_id'],
                                  'object_type':self._source_entries.get(oid,{}).get('type','page'),
@@ -1535,6 +1543,28 @@ class Engine(ResumeSupport):
         doc['blocks']=blocks
         return doc
 
+    def download_source_file(self, oid, fid, name):
+        """Read a source payload, giving up fast on a file Anytype cannot serve.
+
+        Anytype holds the connection open for a file whose bytes were never
+        downloaded on this device. One such file costs the whole timeout, and
+        a space full of them costs the whole run.
+        """
+        if self.files_degraded:
+            raise FileUnavailable('Fichier non disponible localement : transferts interrompus pour cet import')
+        try:
+            return anytype_download(self.source, self.sid, fid)
+        except FileUnavailable:
+            self.unavailable_files.add(fid)
+            self.report.setdefault('files_unavailable', []).append(
+                {'source_id': fid, 'name': name, 'object_id': oid})
+            if not self.files_degraded and len(self.unavailable_files) >= UNAVAILABLE_FILES_GIVE_UP:
+                self.files_degraded = True
+                self.general_warnings.add(
+                    'Transferts de fichiers interrompus : Anytype ne sert plus le contenu des fichiers '
+                    '(ouvrez l’espace source dans Anytype pour que les fichiers soient téléchargés localement)')
+            raise
+
     def add_file(self, oid, fid, name, mime):
         # A source payload is shared across pages, while references stay space-local.
         key=(self.dest_sid,fid)
@@ -1570,7 +1600,7 @@ class Engine(ResumeSupport):
             if source_name:original_name=source_name
             elif inventory_name:original_name=inventory_name
         original_name=original_name or ('fichier-'+str(fid)[:14])
-        content,detected=anytype_download(self.source,self.sid,fid)
+        content,detected=self.download_source_file(oid,fid,original_name)
         declared=mime if normalized_mime(mime) not in GENERIC_MIMES else extra_mime
         actual_mime=resolve_file_mime(original_name,declared,detected)
         if not has_file_extension(original_name):
@@ -2193,7 +2223,7 @@ class Engine(ResumeSupport):
             self.report['widgets'] = widgets
             count = sum(widget['status'] == 'created' for widget in widgets)
             yield self.emit('message', message=f'Overview Anytwo : {count} widget(s) ajouté(s), {len(widgets)-count} déjà présent(s).')
-        for warning in sorted(self.widget_warnings):
+        for warning in sorted(self.widget_warnings | self.general_warnings):
             yield self.emit('message', message='! '+warning)
         self.save_resume_state()
         self.finish_report()

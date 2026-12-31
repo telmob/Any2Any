@@ -26,9 +26,23 @@ class APIError(Exception):
         self.not_sent = not_sent
 
 
+class FileUnavailable(APIError):
+    """The source accepted the request but never served the bytes.
+
+    Anytype answers for a file whose payload was never downloaded on this
+    device by holding the connection open. Treat it as a missing file, not as
+    a broken API: the import continues and the report names the file.
+    """
+
+
 def connection_refused(exc) -> bool:
     """A refused loopback connection carried no request: the outcome is known."""
     return isinstance(getattr(exc, 'reason', exc), ConnectionRefusedError)
+
+
+def timed_out(exc) -> bool:
+    """No answer within the deadline, whether raised bare or wrapped by urllib."""
+    return isinstance(getattr(exc, 'reason', exc), (socket.timeout, TimeoutError))
 
 
 _IO_CONTEXT = threading.local()
@@ -384,6 +398,12 @@ def discover_anytwo_port(preferred: int | None = None) -> int | None:
 
 # --- Write operations used by the opt-in importer (never called by checks). ---
 
+# A file served from the local device answers in well under a second. A
+# transfer still silent after this many seconds is waiting for bytes that
+# Anytype never downloaded: two 20-minute runs died there in December 2026.
+FILE_DOWNLOAD_TIMEOUT = 15
+
+
 def local_binary(port, path, *, method='GET', data=None, content_type=None,
                  headers=None, max_bytes=100 * 1024 * 1024, timeout=45):
     """Bounded binary transfer, loopback only, and no environment proxies."""
@@ -406,6 +426,11 @@ def local_binary(port, path, *, method='GET', data=None, content_type=None,
     except urllib.error.HTTPError as exc:
         raise APIError(f'HTTP {exc.code} pour le fichier : {exc.read(200).decode("utf8", "replace")}', exc.code) from exc
     except (urllib.error.URLError, socket.timeout, TimeoutError, OSError) as exc:
+        if timed_out(exc):
+            # A loopback transfer does not time out because the network is
+            # slow: the payload is simply not on this device.
+            raise observe_io_error(FileUnavailable(
+                f'Fichier non disponible localement : aucune réponse en {timeout} s'), port) from exc
         raise observe_io_error(APIError(f'Transfert de fichier impossible : {exc}', not_sent=connection_refused(exc)), port) from exc
 
 
@@ -428,11 +453,11 @@ def anytype_property_definitions(api: Anytype, space_id: str) -> dict:
     return mapping
 
 
-def anytype_download(api: Anytype, space_id: str, file_id: str):
+def anytype_download(api: Anytype, space_id: str, file_id: str, *, timeout=FILE_DOWNLOAD_TIMEOUT):
     sid = urllib.parse.quote(space_id, safe='')
     fid = urllib.parse.quote(file_id, safe='')
     return local_binary(api.port, f'/v2/spaces/{sid}/files/{fid}/content',
-                        headers={'Authorization': f'Bearer {api.key}'})
+                        headers={'Authorization': f'Bearer {api.key}'}, timeout=timeout)
 
 
 def _segment(value):
