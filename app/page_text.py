@@ -139,6 +139,18 @@ TEXTS = {
         'Sommaire : trop de titres pour être regroupés dans un bloc.',
         'Contents: too many headings to group into one block.',
         'Inhalt: zu viele Überschriften für einen Block.'),
+    # Files the source kept without any object.
+    'label.orphan_files': (
+        'Fichiers sans objet',
+        'Files without an object',
+        'Dateien ohne Objekt'),
+    'label.orphan_files_intro': (
+        '{count} fichier(s) de la source n’appartenaient à aucun objet importé : '
+        'ils sont rassemblés ici pour qu’aucun ne reste dans la source seule.',
+        '{count} source file(s) belonged to no imported object: they are gathered '
+        'here so that none of them stays behind in the source alone.',
+        '{count} Quelldatei(en) gehörten zu keinem importierten Objekt: Sie sind hier '
+        'gesammelt, damit keine allein in der Quelle zurückbleibt.'),
     # Chat archives.
     'chat.title': (
         'Archive du chat **{name}** — {count} message(s).',

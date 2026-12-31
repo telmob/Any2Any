@@ -162,6 +162,10 @@ def is_one_to_one_space(row):
 # Source property -> the state it marks, for the hidden reading passes.
 HIDDEN_STATES = (('archived', 'archived'), ('is_deleted', 'bin'))
 
+# Anytype keeps every file as an object of its own, and no list endpoint ever
+# returns one: the orphan sweep has to ask for each of these types by name.
+FILE_OBJECT_TYPES = ('image', 'file', 'video', 'audio', 'pdf')
+
 
 def clean_items(rows, state=''):
     """Normalize a list payload. `state` tags rows read from a hidden pass
@@ -335,6 +339,34 @@ class Anytype:
                 return []
             raise
         return [row['id'] for row in clean_items(rows)]
+
+    def file_objects(self, space_id):
+        """Every file object of the space, which no list payload announces.
+
+        Measured against a paired Anytype on 2026-12-31: a space whose
+        `GET /objects` answers 985 holds 2130 images, 929 files, 245 videos
+        and 1 audio, and not one of them travels in that payload. A file
+        therefore arrives at the destination only because a block, a
+        property, an icon or a cover names it; the rest are invisible.
+        A type this build does not declare is refused (400) instead of
+        answered empty, so a refusal skips that type and the pass goes on.
+        """
+        rows = []
+        seen = set()
+        for key in FILE_OBJECT_TYPES:
+            try:
+                batch = self.search(space_id, [{'property': 'type',
+                                                'condition': 'equal', 'value': key}])
+            except APIError as exc:
+                if exc.status in (400, 404, 422):
+                    continue
+                raise
+            for row in clean_items(batch):
+                if row['id'] in seen:
+                    continue
+                seen.add(row['id'])
+                rows.append({**row, 'type': row.get('type') or key})
+        return rows
 
     def templates(self, space_id):
         sid = urllib.parse.quote(space_id, safe='')

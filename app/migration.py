@@ -1253,6 +1253,106 @@ class Engine(ResumeSupport):
             self.general_warnings.add('Favoris non repris : '+str(exc))
             return []
 
+    def file_transferred(self, fid):
+        """True when this file already travelled, in this run or a previous one."""
+        if (self.dest_sid, fid) in self.upload_cache:
+            return True
+        return bool(self.journal.get('files', fid)) if self.journal else False
+
+    def import_orphan_files(self):
+        """Bring down the source files that no imported object points at.
+
+        A file reaches the destination today only because a block, a
+        property, an icon or a cover names it. Everything else stays in the
+        source without a word: measured on 2026-12-31, a space of 985
+        objects holds 3305 file objects, and a faithful import of it moved
+        2528. The rest are gathered on one destination page, because in
+        Anytwo a file always belongs to an object.
+
+        Only a whole-space import may call a file orphaned: under a
+        collection, a type or an object selection, a file left behind was
+        simply not selected.
+        """
+        if not self.plan.get('files'):
+            return []
+        if (self.plan.get('selection') or {}).get('kind') != 'space':
+            return []
+        read_files = getattr(self.source, 'file_objects', None)
+        if read_files is None:
+            return []
+        try:
+            rows = read_files(self.sid)
+        except APIError as exc:
+            self.general_warnings.add('Fichiers sans objet non listés : '+str(exc))
+            return []
+        self.report['orphan_files_announced'] = len(rows)
+        pending = [row for row in rows if row.get('id') and not self.file_transferred(row['id'])]
+        self.report['orphan_files_pending'] = len(pending)
+        if not pending or not self.plan.get('orphan_files', True):
+            # With the option off the count is still reported: the dry run and
+            # the report say how many the source holds without writing one.
+            return []
+        key = 'orphan-files'
+        name = page_text('label.orphan_files')
+        self.results[key] = {'name': name, 'source_id': key, 'target_id': None,
+                             'reason': ['Fichiers de la source sans objet importé'],
+                             'issues': set(), 'errors': [], 'status': 'pending'}
+        self._source_entries[key] = {'id': key, 'name': name, 'type': 'page'}
+        self._source_docs[key] = {'id': key, 'name': name, 'blocks': []}
+        try:
+            self.mapping[key] = self.create_once(
+                'objects', key, lambda: create_object(self.target, self.dest_sid, name, []),
+                request=self.page_creation_request(name, []))
+        except APIError as exc:
+            self.results.pop(key, None)
+            self.general_warnings.add('Page des fichiers sans objet non créée : '+str(exc))
+            return []
+        result = self.results[key]
+        result['target_id'] = self.mapping[key]
+        result['status'] = 'created'
+        self.prepare_page(key)
+        if key in self._skip:
+            return self.report.get('orphan_files', [])
+        imported = []
+        for index, row in enumerate(pending, 1):
+            self.check()
+            if index == 1 or index % 25 == 0:
+                self.progress(f'Fichiers sans objet : {index}/{len(pending)}…')
+            try:
+                uri = self.add_file(key, row['id'], row.get('name') or '', None)
+            except (FileUnavailable, APIError) as exc:
+                result['issues'].add('Fichier sans objet non récupéré : '
+                                     + str(row.get('name') or row['id'])[:80])
+                self.report.setdefault('orphan_files', []).append(
+                    {'source_id': row['id'], 'name': row.get('name') or '',
+                     'target_id': None, 'status': 'error', 'error': str(exc)})
+                if self.files_degraded:
+                    break
+                continue
+            label = getattr(uri, 'name', '') or row.get('name') or row['id']
+            entry = {'source_id': row['id'], 'name': label,
+                     'target_id': str(uri).rsplit('/', 1)[-1], 'status': 'imported',
+                     'markdown': file_html(uri, label)}
+            imported.append(entry)
+            self.report.setdefault('orphan_files', []).append(
+                {field: entry[field] for field in ('source_id', 'name', 'target_id', 'status')})
+        if imported:
+            intro = page_text('label.orphan_files_intro', count=len(imported))
+            blocks = [entry['markdown'] for entry in imported]
+            for start in range(0, len(blocks), 50):
+                chunk = '\n\n'.join(([intro] if start == 0 else []) + blocks[start:start+50])
+                try:
+                    if start == 0:
+                        self.write_body(self.target, self.dest_sid, self.mapping[key], chunk)
+                    else:
+                        append_markdown(self.target, self.dest_sid, self.mapping[key], chunk)
+                except APIError as exc:
+                    result['errors'].append('Liste des fichiers sans objet : '+str(exc))
+                    break
+        result['status'] = 'partial' if result['errors'] or result['issues'] else 'imported'
+        self.checkpoint_page(key)
+        return self.report.get('orphan_files', [])
+
     def col(self, key, name, existing=None):
         if key in self.col_cache:
             if existing and existing!=self.col_cache[key]:
@@ -2393,6 +2493,13 @@ class Engine(ResumeSupport):
             self.report['widgets'] = widgets
             count = sum(widget['status'] == 'created' for widget in widgets)
             yield self.emit('message', message=f'Overview Anytwo : {count} widget(s) ajouté(s), {len(widgets)-count} déjà présent(s).')
+        orphans = self.import_orphan_files()
+        if orphans:
+            imported = sum(row['status'] == 'imported' for row in orphans)
+            yield self.emit('message', message=f'Fichiers sans objet : {imported} importé(s), '
+                            f'{len(orphans)-imported} indisponible(s).')
+        elif self.report.get('orphan_files_pending') and not self.plan.get('orphan_files', True):
+            yield self.emit('message', message='Fichiers sans objet laissés dans la source (option désactivée).')
         starring = self.plan.get('import_favorites', True)
         favorites = self.import_favorites(entries, write=starring)
         if favorites:

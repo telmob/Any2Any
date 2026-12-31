@@ -11,8 +11,10 @@ from unittest.mock import Mock, patch
 
 from anytwo_backend import add_account_favorites
 from anytype_templates import Templates
-from api_clients import Anytype, APIError, FileUnavailable, clean_items, local_binary
+from api_clients import (Anytype, APIError, FILE_OBJECT_TYPES, FileUnavailable,
+                         clean_items, local_binary)
 from logic import build_inventory, fidelity_notes
+from rich_content import ImportedFile
 from migration import (BIN_COLLECTION, BIN_NOTICE, UNAVAILABLE_FILES_GIVE_UP, Engine,
                        bookmark_block_ref, clean_template_hints, discover_documents,
                        render_blocks, replace_inline_links, select_scope)
@@ -587,3 +589,119 @@ class FavoritesTests(unittest.TestCase):
              patch('anytwo_backend.target_write', return_value={'rejections': ['any://o/dest/new']}):
             with self.assertRaises(APIError):
                 add_account_favorites(api, 'dest', [{'target_id': 'new', 'name': 'New'}])
+
+
+class OrphanFileTests(unittest.TestCase):
+    """A file the source attaches to nothing still has to arrive.
+
+    Measured on the migrated space on 31 December 2026: `GET /objects`
+    answers 985 while the space holds 2130 images, 929 files, 245 videos
+    and 1 audio. A file travels only because a block, a property, an icon
+    or a cover names it, so the others never left the source.
+    """
+
+    def test_the_source_is_asked_for_every_file_type(self):
+        api = Anytype(31009, 'key')
+        with patch('api_clients.paginated', return_value=[{'id': 'f1', 'type': 'image'}]) as read:
+            rows = api.file_objects('src')
+        asked = [call.kwargs['body']['filters'][0] for call in read.call_args_list]
+        self.assertEqual([filt['value'] for filt in asked], list(FILE_OBJECT_TYPES))
+        self.assertEqual({filt['property'] for filt in asked}, {'type'})
+        # The same file answered by two passes is read once.
+        self.assertEqual([row['id'] for row in rows], ['f1'])
+
+    def test_a_type_this_build_refuses_is_skipped_not_fatal(self):
+        api = Anytype(31009, 'key')
+        with patch('api_clients.paginated', side_effect=APIError('type inconnu', 400)):
+            self.assertEqual(api.file_objects('src'), [])
+        with patch('api_clients.paginated', side_effect=APIError('Anytype indisponible', 500)):
+            with self.assertRaises(APIError):
+                api.file_objects('src')
+
+    def engine(self, rows, **plan):
+        source = Mock()
+        source.file_objects.return_value = rows
+        engine = Engine(source, SimpleNamespace(port=31310),
+                        {'all': [], 'types': [], 'members': {}},
+                        {'source_space': {'id': 'src'}, 'files': True,
+                         'selection': {'kind': 'space'}, **plan})
+        engine.dest_sid = 'dest'
+        return engine
+
+    def sweep(self, engine, *, unavailable=()):
+        def add_file(oid, fid, name, mime):
+            if fid in unavailable:
+                raise FileUnavailable('Fichier non disponible localement')
+            return ImportedFile(f'any://f/dest/{fid}', name or fid, 'image/png')
+
+        engine.add_file = add_file
+        with patch('migration.create_object', return_value='dst-parking') as create, \
+             patch('migration.set_markdown') as body, \
+             patch('migration.append_markdown') as more:
+            result = engine.import_orphan_files()
+        return result, create, body, more
+
+    def test_every_untravelled_file_is_parked_on_one_page(self):
+        engine = self.engine([{'id': 'a', 'name': 'carnet.pdf', 'type': 'file'},
+                              {'id': 'b', 'name': 'photo.png', 'type': 'image'}])
+        engine.upload_cache[('dest', 'b')] = 'already there'
+        result, create, body, more = self.sweep(engine)
+        create.assert_called_once()
+        self.assertEqual([row['source_id'] for row in result], ['a'])
+        written = body.call_args.args[3]
+        self.assertIn('[carnet.pdf](any://f/dest/a)', written)
+        self.assertNotIn('photo.png', written)
+        more.assert_not_called()
+        self.assertEqual(engine.report['orphan_files_announced'], 2)
+        self.assertEqual(engine.report['orphan_files_pending'], 1)
+        self.assertEqual(engine.results['orphan-files']['status'], 'imported')
+
+    def test_a_file_already_journaled_is_not_fetched_again(self):
+        engine = self.engine([{'id': 'a', 'name': 'carnet.pdf', 'type': 'file'}])
+        engine.journal = SimpleNamespace(get=lambda kind, key, default=None: {'target_id': 'old'})
+        result, create, body, more = self.sweep(engine)
+        self.assertEqual(result, [])
+        create.assert_not_called()
+        self.assertEqual(engine.report['orphan_files_pending'], 0)
+
+    def test_the_option_off_counts_without_writing(self):
+        engine = self.engine([{'id': 'a', 'name': 'carnet.pdf', 'type': 'file'}],
+                             orphan_files=False)
+        result, create, body, more = self.sweep(engine)
+        self.assertEqual(result, [])
+        create.assert_not_called()
+        body.assert_not_called()
+        self.assertEqual(engine.report['orphan_files_pending'], 1)
+
+    def test_a_partial_selection_never_calls_a_file_orphaned(self):
+        engine = self.engine([{'id': 'a', 'name': 'carnet.pdf', 'type': 'file'}],
+                             selection={'kind': 'types', 'type_keys': ['note']})
+        result, create, body, more = self.sweep(engine)
+        self.assertEqual(result, [])
+        engine.source.file_objects.assert_not_called()
+        create.assert_not_called()
+
+    def test_a_file_the_source_cannot_serve_is_an_issue_not_a_failure(self):
+        engine = self.engine([{'id': 'a', 'name': 'carnet.pdf', 'type': 'file'},
+                              {'id': 'b', 'name': 'photo.png', 'type': 'image'}])
+        result, create, body, more = self.sweep(engine, unavailable={'a'})
+        self.assertEqual([(row['source_id'], row['status']) for row in result],
+                         [('a', 'error'), ('b', 'imported')])
+        self.assertIn('[photo.png](any://f/dest/b)', body.call_args.args[3])
+        self.assertTrue(any('Fichier sans objet non récupéré' in issue
+                            for issue in engine.results['orphan-files']['issues']))
+        self.assertEqual(engine.results['orphan-files']['status'], 'partial')
+
+    def test_a_long_list_is_appended_in_chunks(self):
+        rows = [{'id': f'f{index}', 'name': f'fichier-{index}.png', 'type': 'image'}
+                for index in range(120)]
+        engine = self.engine(rows)
+        result, create, body, more = self.sweep(engine)
+        self.assertEqual(len(result), 120)
+        self.assertEqual(body.call_count, 1)
+        self.assertEqual(more.call_count, 2)
+
+    def test_the_source_reader_is_only_asked_when_files_are_imported(self):
+        engine = self.engine([{'id': 'a', 'name': 'carnet.pdf', 'type': 'file'}], files=False)
+        self.assertEqual(engine.import_orphan_files(), [])
+        engine.source.file_objects.assert_not_called()

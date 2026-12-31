@@ -226,8 +226,8 @@ def fidelity_notes(plan):
 
     All of them default to the engine behaviour: an import screen that
     predates them still cleans the template leftovers, mints the blank
-    templates, mirrors the source types, imports the archive and stars
-    what the source starred.
+    templates, mirrors the source types, imports the archive, stars what
+    the source starred and brings down the files no object points at.
     """
     if plan.get('clean_template_hints', True):
         yield 'FIDÉLITÉ : lignes d’instruction et titres morts des templates Anytype retirés des corps importés.'
@@ -249,6 +249,13 @@ def fidelity_notes(plan):
         yield 'FIDÉLITÉ : les favoris de la source seront marqués favoris dans Anytwo (liste du compte, tous espaces confondus).'
     else:
         yield 'FIDÉLITÉ : favoris de la source non repris (option désactivée).'
+    if not plan.get('files'):
+        pass
+    elif plan.get('orphan_files', True):
+        yield ('FIDÉLITÉ : les fichiers que la source ne rattache à aucun objet seront importés '
+               'et rassemblés sur une page de l’espace cible.')
+    else:
+        yield 'FIDÉLITÉ : fichiers sans objet laissés dans la source (option désactivée).'
 
 
 def simulate(anytype, inventory, plan):
