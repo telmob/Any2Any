@@ -264,7 +264,7 @@ class DeadLinkTests(unittest.TestCase):
 
 
 class FidelityOptionsUiTests(unittest.TestCase):
-    """The two fidelity options are reachable from the import screen."""
+    """The fidelity options are reachable from the import screen."""
 
     def setUp(self):
         self.root = Path(__file__).resolve().parents[2]
@@ -274,7 +274,7 @@ class FidelityOptionsUiTests(unittest.TestCase):
 
     def test_both_options_are_offered_and_checked_by_default(self):
         html = self.read('app/static/index.html')
-        for ident in ('hints-option', 'blank-templates-option', 'types-option'):
+        for ident in ('hints-option', 'blank-templates-option', 'types-option', 'archive-option'):
             self.assertIn('id="%s" checked' % ident, html)
 
     def test_the_plan_carries_both_options(self):
@@ -286,19 +286,27 @@ class FidelityOptionsUiTests(unittest.TestCase):
         self.assertIn("?!!$('blank-templates-option').checked:true", script)
         self.assertIn("mirror_types:$('types-option')", script)
         self.assertIn("?!!$('types-option').checked:true", script)
+        self.assertIn("import_archived:$('archive-option')", script)
+        self.assertIn("?!!$('archive-option').checked:true", script)
 
     def test_the_labels_and_the_dry_run_lines_are_translated(self):
         catalog = self.read('app/static/i18n.js')
         html = self.read('app/static/index.html')
         for label in ('Nettoyer les restes de template',
                       'Créer un template vierge pour les types sans template',
-                      'Recréer les types de la source dans Anytwo'):
+                      'Recréer les types de la source dans Anytwo',
+                      'Importer les objets archivés et la corbeille'):
             self.assertIn(label, html)
             self.assertIn('"%s": [' % label, catalog)
         for line in ('FIDÉLITÉ : restes de template conservés tels quels (option désactivée).',
                      'FIDÉLITÉ : aucun template vierge créé (option désactivée).',
-                     'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).'):
+                     'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).',
+                     'FIDÉLITÉ : objets archivés et corbeille laissés de côté (option désactivée).',
+                     'Archivé à la source : placé dans la corbeille Anytwo',
+                     'Dans la corbeille à la source : placé dans la corbeille Anytwo'):
             self.assertIn('"%s": [' % line, catalog)
+        # A runtime value makes it a template entry, with its placeholder kept.
+        self.assertIn('"Objet archivé non placé dans la corbeille : {}": [', catalog)
 
     def test_the_dry_run_announces_what_the_options_will_do(self):
         plan = {'clean_template_hints': False, 'blank_templates': True,

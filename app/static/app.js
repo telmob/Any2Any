@@ -460,7 +460,8 @@ function plan(){
     files:$('files-option').checked,follow_links:S.selection.kind!=='space'&&$('links-option').checked,import_chats:$('chats-option').checked,
     clean_template_hints:$('hints-option')?!!$('hints-option').checked:true,
     blank_templates:$('blank-templates-option')?!!$('blank-templates-option').checked:true,
-    mirror_types:$('types-option')?!!$('types-option').checked:true};
+    mirror_types:$('types-option')?!!$('types-option').checked:true,
+    import_archived:$('archive-option')?!!$('archive-option').checked:true};
 }
 
 function updateImportButton(){
