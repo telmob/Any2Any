@@ -110,6 +110,8 @@ Un fichier dont les octets n’ont jamais été téléchargés sur ce poste fait
 
 Un lien Markdown vers un objet hors import conservait son adresse `anytype://`, morte dans la destination. Il conserve désormais ses mots et perd le lien, exactement comme une mention non reprise. Une ligne d’instruction de template terminée par le marqueur `(@)` est retirée, et un titre portant une vraie étiquette avant ce marqueur conserve l’étiquette. `plan['clean_template_hints'] = False` désactive ce comportement.
 
+Les deux comportements optionnels sont proposés dans l’écran d’import, sous OPTIONS COMPLÉMENTAIRES : « Nettoyer les restes de template » et « Créer un template vierge pour les types sans template », cochés par défaut. Le test à blanc annonce ce que chacun fera. Un écran antérieur à ces options, ou un plan écrit à la main, garde le comportement du moteur.
+
 ## Faits de destination confirmés par cette migration
 
 Les types intégrés sont statiques. `page` et `dataview` refusent une nouvelle propriété avec `type.registered`. Une page source porteuse de propriétés a besoin de son propre type dans la destination.

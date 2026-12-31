@@ -110,6 +110,8 @@ A file whose bytes were never downloaded on this device makes Anytype hold the c
 
 A Markdown link to an object outside the import used to keep its `anytype://` address, dead in the destination. It now keeps its words and loses the link, exactly like an unmapped mention. A template instruction line ending with the `(@)` marker is removed, and a heading carrying a real label before that marker keeps the label. `plan['clean_template_hints'] = False` turns this off.
 
+Both optional behaviours are offered in the import screen, under ADDITIONAL OPTIONS: “Clear the template leftovers” and “Create a blank template for types without one”, checked by default. The dry run announces what each will do. A screen that predates the options, or a plan written by hand, keeps the engine behaviour.
+
 ## Destination facts confirmed by that migration
 
 Built-in types are static. `page` and `dataview` refuse a new property with `type.registered`. A source page carrying properties needs a type of its own in the destination.
