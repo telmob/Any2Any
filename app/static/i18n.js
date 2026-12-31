@@ -366,6 +366,7 @@
     [/^OPTIONS : fichiers (inclus|ignorés), liens (suivis|non suivis)\.$/,(f,li,l)=>l==='en'?`Options: files ${f==='inclus'?'included':'ignored'}, links ${li==='suivis'?'followed':'not followed'}.`:`Optionen: Dateien ${f==='inclus'?'eingeschlossen':'ignoriert'}, Links ${li==='suivis'?'verfolgt':'nicht verfolgt'}.`],
     [/^Bilan de vérification$/,(l)=>l==='en'?'Check report':'Prüfbericht'],
     [/^(.*) · (\d+) occurrence\(s\)$/,(a,b,l)=>l==='en'?`${a} · ${b} occurrence(s)`:`${a} · ${b} Vorkommen`],
+    [/^Templates vierges créés pour (\d+) type\(s\) sans template source\.$/,(n,l)=>l==='en'?`Blank templates created for ${n} type(s) without a source template.`:`Leere Vorlagen für ${n} Typ(en) ohne Quellvorlage erstellt.`],
   ];
   function detect(){let explicit='';try{explicit=localStorage.getItem(STORAGE_KEY)||'';}catch(e){}
     if(!explicit){try{explicit=localStorage.getItem(LEGACY_STORAGE_KEY)||'';}catch(e){}}
@@ -1613,6 +1614,10 @@
   "Propriété de template non initialisée :": [
     "Template property not initialized:",
     "Vorlageneigenschaft nicht initialisiert:"
+  ],
+  "Template vierge non créé :": [
+    "Blank template not created:",
+    "Leere Vorlage nicht erstellt:"
   ],
   "Propriétés du template non complétées :": [
     "Template properties not completed:",

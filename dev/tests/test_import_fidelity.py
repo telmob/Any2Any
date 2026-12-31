@@ -109,5 +109,61 @@ class TemplateSeedingTests(unittest.TestCase):
         self.assertEqual(written, {})
 
 
+class BlankTemplateTests(unittest.TestCase):
+    """A type without a source template left the creation button empty."""
+
+    def engine(self):
+        engine = Mock()
+        engine.dest_sid = 'dest'
+        engine.plan = {}
+        engine.mapping = {'note-1': 'target-note'}
+        engine.memberships = {'note-1': {'notes', 'archive'}}
+        engine.collection_documents = {}
+        engine.type_names = {'note': 'Nota'}
+        engine.inv = {'types': [{'id': 'note', 'key': 'note', 'name': 'Nota'}]}
+        engine.create_once = lambda kind, key, operation, request=None: operation()
+        engine.page_creation_request = lambda *args, **kw: {}
+        return engine
+
+    def mint(self, engine, entries=None, docs=None):
+        templates = Templates(engine)
+        entries = entries if entries is not None else {'note-1': {'id': 'note-1', 'type': 'note'}}
+        with patch('anytwo_backend.create_template', return_value='target-template') as create:
+            minted = templates.mint_missing(entries, docs if docs is not None else {})
+        return templates, minted, create
+
+    def test_a_type_without_template_receives_a_blank_one_in_its_collections(self):
+        engine = self.engine()
+        templates, minted, create = self.mint(engine)
+        self.assertEqual(create.call_args.args[2], 'Nota')
+        self.assertEqual(create.call_args.args[3], ['archive', 'notes'])
+        self.assertEqual(minted[0]['target_id'], 'target-template')
+        self.assertEqual(engine.memberships['any2any:blank-template:note'], {'notes', 'archive'})
+        self.assertEqual(templates.rows['any2any:blank-template:note']['template_for'], 'note')
+
+    def test_a_type_that_already_has_a_source_template_is_left_alone(self):
+        engine = self.engine()
+        templates = Templates(engine)
+        templates.rows = {'tpl': {'id': 'tpl', 'template_for': 'note'}}
+        with patch('anytwo_backend.create_template') as create:
+            minted = templates.mint_missing({'note-1': {'id': 'note-1', 'type': 'note'}}, {})
+        create.assert_not_called()
+        self.assertEqual(minted, [])
+
+    def test_files_and_system_types_never_get_a_template(self):
+        engine = self.engine()
+        engine.memberships['picture'] = {'notes'}
+        engine.mapping['picture'] = 'target-picture'
+        _, minted, _ = self.mint(engine, entries={'picture': {'id': 'picture', 'type': 'image'}})
+        self.assertEqual(minted, [])
+
+    def test_the_option_can_be_turned_off(self):
+        engine = self.engine()
+        engine.plan = {'blank_templates': False}
+        _, minted, create = self.mint(engine)
+        create.assert_not_called()
+        self.assertEqual(minted, [])
+
+
 if __name__ == '__main__':
     unittest.main()

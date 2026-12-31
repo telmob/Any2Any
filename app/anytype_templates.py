@@ -15,6 +15,11 @@ def is_template(doc):
 BLANK_VALUES = {'string': '', 'boolean': False, 'array': []}
 # Anytwo refuses an empty value for these formats instead of ignoring it.
 UNSEEDABLE_FORMATS = {'url', 'email', 'phone', 'number', 'date', 'datetime'}
+# A blank template is pointless for these: the native client never offers a
+# creation button for a file, a collection or a system object.
+UNTEMPLATED_TYPES = {'image', 'file', 'video', 'audio', 'pdf', 'collection', 'set',
+                     'query', 'object_type', 'template', 'chat', 'participant',
+                     'space', 'dashboard', 'date'}
 
 
 def blank_value(column):
@@ -35,6 +40,7 @@ class Templates:
         self.collection_templates = {}
         self.mirrored = set()
         self.seeded = []
+        self.minted = []
 
     def write_value(self, *args):
         writer=getattr(type(self.engine),'resume_write_property',None)
@@ -148,6 +154,50 @@ class Templates:
                     except (APIError, KeyError, TypeError, ValueError) as exc:
                         result['errors'].append('Propriété de template non reproduite : '+str(exc))
 
+    def mint_missing(self, entries, docs):
+        """Create a blank template for an imported type that has none.
+
+        Anytype lets a type live without any template; Anytwo then offers no
+        template at all behind the creation button of the collection, and a
+        new object is born outside the directory and without its columns.
+        The minted template is empty on purpose: it only carries the columns,
+        which `seed_blank_properties` writes right after.
+        """
+        engine = self.engine
+        plan = getattr(engine, 'plan', None) or {}
+        if not plan.get('blank_templates', True):
+            return []
+        from anytwo_backend import create_template
+        covered = {row['template_for'] for row in self.rows.values()}
+        wanted = {}
+        for oid, item in entries.items():
+            if oid in self.rows or oid not in engine.mapping: continue
+            if oid in getattr(engine, 'collection_documents', {}): continue
+            if is_template(docs.get(oid) or {}): continue
+            key = self.type_key(item.get('type') or 'page')
+            if key in covered or key in UNTEMPLATED_TYPES: continue
+            for cid in sorted(engine.memberships.get(oid, set())):
+                if cid: wanted.setdefault(key, {})[cid] = True
+        minted = []
+        for key, scopes in sorted(wanted.items()):
+            name = str(engine.type_names.get(key) or key)
+            source_id = 'any2any:blank-template:' + key
+            try:
+                target = engine.create_once(
+                    'objects', source_id,
+                    lambda: create_template(engine.target, engine.dest_sid, name, list(scopes)),
+                    request=engine.page_creation_request(name, list(scopes), template=True))
+            except (APIError, TypeError, ValueError, KeyError) as exc:
+                self.warnings.add('Template vierge non créé : ' + str(exc))
+                continue
+            engine.mapping[source_id] = target
+            engine.memberships[source_id] = set(scopes)
+            self.rows[source_id] = {'id': source_id, 'template_for': key, 'minted': True}
+            minted.append({'template_for': key, 'name': name, 'target_id': target,
+                           'collections': list(scopes)})
+        self.minted = minted
+        return minted
+
     def seed_blank_properties(self):
         """Give an imported template every column of the collections it belongs to.
 
@@ -241,6 +291,6 @@ class Templates:
                                      {'id':engine.mapping[templates[0]], 'version':1})
                 except APIError as exc:
                     self.warnings.add('Référence au template non appliquée : '+str(exc))
-        engine.report['templates'] = {'defaults':installed, 'seeded':self.seeded, 'objects':[
+        engine.report['templates'] = {'defaults':installed, 'seeded':self.seeded, 'minted':self.minted, 'objects':[
             {'source_id':oid, 'target_id':engine.mapping.get(oid), 'template_for':row['template_for']}
             for oid,row in self.rows.items()]}

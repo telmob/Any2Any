@@ -1970,6 +1970,9 @@ class Engine(ResumeSupport):
                 except (APIError,KeyError,ValueError,TypeError) as exc:
                     r['errors'].append(f'Propriété « {name} » : {exc}')
         self.templates.mirror_values()
+        minted = self.templates.mint_missing(entries, docs)
+        if minted:
+            yield self.emit('message', message=f'Templates vierges créés pour {len(minted)} type(s) sans template source.')
         self.templates.seed_blank_properties()
         # Third pass: views and page bodies use the complete property/id mapping.
         converter=ViewConverter(self.property_bindings,self.mapping,
