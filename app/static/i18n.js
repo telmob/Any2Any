@@ -1627,6 +1627,14 @@
     "File not available locally: transfers stopped for this import",
     "Datei lokal nicht verfügbar: Übertragungen für diesen Import gestoppt"
   ],
+  "Ligne d’instruction de template Anytype retirée": [
+    "Anytype template instruction line removed",
+    "Anweisungszeile der Anytype-Vorlage entfernt"
+  ],
+  "Marqueur d’instruction de template Anytype retiré": [
+    "Anytype template instruction marker removed",
+    "Anweisungsmarkierung der Anytype-Vorlage entfernt"
+  ],
   "Transferts de fichiers interrompus : Anytype ne sert plus le contenu des fichiers (ouvrez l’espace source dans Anytype pour que les fichiers soient téléchargés localement)": [
     "File transfers stopped: Anytype is no longer serving file content (open the source space in Anytype so the files are downloaded locally)",
     "Dateiübertragungen gestoppt: Anytype liefert keine Dateiinhalte mehr (öffnen Sie den Quellbereich in Anytype, damit die Dateien lokal heruntergeladen werden)"

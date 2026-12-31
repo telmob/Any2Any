@@ -460,14 +460,17 @@ def replace_inline_links(text, mapping, sid, names, issues):
     text = INLINE_MENTION_RE.sub(mention, str(text))
     # AnyBlock inline links use Markdown with anytype://object?objectId=<id>.
     def old_url(m):
+        label = m.group(1)
         params = parse_qs(m.group(2).replace(r'\&', '&'))
         oid = (params.get('objectId') or [''])[0]
         new = reference_link(oid, mapping, sid, names)
         if not new:
+            # An anytype:// address is dead in the destination: keep the
+            # words and drop the link, exactly like an unmapped mention.
             issues.add('Lien vers un objet non importé')
-            return m.group(0)
-        return m.group(1) + new + ')'
-    text = re.sub(r'(\]\()anytype://object\?([^\s)]+)\)', old_url, text)
+            return label or str(names.get(oid) or '')
+        return '[' + label + '](' + new + ')'
+    text = re.sub(r'\[([^\]]*)\]\(anytype://object\?([^\s)]+)\)', old_url, text)
     return text
 
 
@@ -681,6 +684,37 @@ def bookmark_block_title(block, names, fallback):
                 label=value.get(field)
                 if isinstance(label,str) and label.strip():return label.strip()
     return fallback
+
+
+# An Anytype template body carries instruction lines such as "Insert new
+# content or reference an existing one (@)". Every object created from the
+# template keeps a copy; 240 of them had to be deleted by hand after the
+# December 2026 migration. The (@) marker ending a short line is the
+# signature, whatever the language of the source interface.
+TEMPLATE_HINT_MARK = re.compile(r'(?:[\s*_:·—–-]|\*\*)*\(@\)\s*$')
+# A heading carries a real label before the marker; an instruction line is a
+# paragraph and holds nothing else.
+TEMPLATE_HINT_LABELS = {'heading_1', 'heading_2', 'heading_3',
+                        'toggle_heading_1', 'toggle_heading_2', 'toggle_heading_3'}
+
+
+def clean_template_hints(blocks, issues):
+    """Remove the template instruction lines copied into every object."""
+    cleaned = []
+    for block in blocks:
+        text = block.get('text') if isinstance(block, dict) else None
+        if not isinstance(text, str) or len(text) > 200 or not text.rstrip().endswith('(@)'):
+            cleaned.append(block)
+            continue
+        kept = TEMPLATE_HINT_MARK.sub('', text).strip()
+        if kept.count('**') % 2:
+            kept = kept.removesuffix('**').removeprefix('**').strip()
+        if kept and str(block.get('type') or '') in TEMPLATE_HINT_LABELS:
+            cleaned.append({**block, 'text': kept})
+            issues.add('Marqueur d’instruction de template Anytype retiré')
+        else:
+            issues.add('Ligne d’instruction de template Anytype retirée')
+    return cleaned
 
 
 def promote_nested_tocs(blocks, issues):
@@ -2042,6 +2076,8 @@ class Engine(ResumeSupport):
             self.resolve_file_links(doc.get('blocks') or [])
             issues=r['issues']
             self.convert_property_blocks(doc,oid,issues)
+            if plan.get('clean_template_hints', True):
+                doc['blocks']=clean_template_hints(doc.get('blocks') or [],issues)
             if self.destination_version >= (0, 4, 1):
                 from notion_native import native_toc
                 doc['blocks']=promote_nested_tocs(doc.get('blocks') or [],issues)

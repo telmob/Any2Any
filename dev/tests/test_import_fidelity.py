@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from anytype_templates import Templates
 from api_clients import FileUnavailable, local_binary
 from migration import (UNAVAILABLE_FILES_GIVE_UP, Engine, bookmark_block_ref,
-                       render_blocks)
+                       clean_template_hints, render_blocks, replace_inline_links)
 
 
 class BookmarkBacklinkTests(unittest.TestCase):
@@ -213,6 +213,51 @@ class UnavailableFileTests(unittest.TestCase):
         with patch('migration.anytype_download', return_value=(b'bytes', 'image/png')):
             self.assertEqual(engine.download_source_file('page', 'file-1', 'photo.png'),
                              (b'bytes', 'image/png'))
+
+
+class TemplateHintTests(unittest.TestCase):
+    """Anytype template prompts are copied into every object created from it."""
+
+    def test_an_instruction_paragraph_is_removed_whole(self):
+        issues = set()
+        blocks = clean_template_hints([
+            {'type': 'paragraph', 'text': 'Insira novo conteúdo ou referencie existente (@)'},
+            {'type': 'paragraph', 'text': 'Crie novas tarefas ou vincule existentes (@)'},
+            {'type': 'paragraph', 'text': 'Texto real da nota.'}], issues)
+        self.assertEqual(blocks, [{'type': 'paragraph', 'text': 'Texto real da nota.'}])
+        self.assertIn('Ligne d’instruction de template Anytype retirée', issues)
+
+    def test_a_heading_keeps_its_label_without_the_marker(self):
+        issues = set()
+        blocks = clean_template_hints([{'type': 'heading_3', 'text': '**Tarefas**: **(@)'}], issues)
+        self.assertEqual(blocks, [{'type': 'heading_3', 'text': 'Tarefas'}])
+        self.assertIn('Marqueur d’instruction de template Anytype retiré', issues)
+
+    def test_ordinary_text_is_never_touched(self):
+        issues = set()
+        blocks = [{'type': 'paragraph', 'text': 'Escreva (@) para citar um objeto, depois continue.'},
+                  {'type': 'code', 'text': 'print("(@)")'},
+                  {'type': 'image', 'object_id': 'f'}]
+        self.assertEqual(clean_template_hints(list(blocks), issues), blocks)
+        self.assertFalse(issues)
+
+
+class DeadLinkTests(unittest.TestCase):
+    """An anytype:// address cannot be opened from the destination space."""
+
+    def test_a_link_to_an_object_outside_the_import_keeps_only_its_words(self):
+        issues = set()
+        text = replace_inline_links('### [Arquivos](anytype://object?objectId=ot-file)',
+                                    {}, 'dest', {}, issues)
+        self.assertEqual(text, '### Arquivos')
+        self.assertIn('Lien vers un objet non importé', issues)
+
+    def test_a_mapped_link_still_becomes_the_destination_address(self):
+        issues = set()
+        text = replace_inline_links('[Label](anytype://object?objectId=source\\&spaceId=old)',
+                                    {'source': 'target'}, 'dest', {}, issues)
+        self.assertEqual(text, '[Label](any://o/dest/target)')
+        self.assertFalse(issues)
 
 
 if __name__ == '__main__':
