@@ -3,12 +3,14 @@
 Each case here reproduces something a full space migration got wrong in
 December 2026 and had to be repaired by hand in the destination space.
 """
+from pathlib import Path
 import socket
 import unittest
 from unittest.mock import Mock, patch
 
 from anytype_templates import Templates
 from api_clients import FileUnavailable, local_binary
+from logic import fidelity_notes
 from migration import (UNAVAILABLE_FILES_GIVE_UP, Engine, bookmark_block_ref,
                        clean_template_hints, render_blocks, replace_inline_links)
 
@@ -259,6 +261,51 @@ class DeadLinkTests(unittest.TestCase):
         self.assertEqual(text, '[Label](any://o/dest/target)')
         self.assertFalse(issues)
 
+
+class FidelityOptionsUiTests(unittest.TestCase):
+    """The two fidelity options are reachable from the import screen."""
+
+    def setUp(self):
+        self.root = Path(__file__).resolve().parents[2]
+
+    def read(self, name):
+        return (self.root / name).read_text(encoding='utf-8')
+
+    def test_both_options_are_offered_and_checked_by_default(self):
+        html = self.read('app/static/index.html')
+        for ident in ('hints-option', 'blank-templates-option'):
+            self.assertIn('id="%s" checked' % ident, html)
+
+    def test_the_plan_carries_both_options(self):
+        script = self.read('app/static/app.js')
+        self.assertIn("clean_template_hints:$('hints-option')", script)
+        self.assertIn("blank_templates:$('blank-templates-option')", script)
+        # A screen without the checkbox keeps the engine default instead of false.
+        self.assertIn("?!!$('hints-option').checked:true", script)
+        self.assertIn("?!!$('blank-templates-option').checked:true", script)
+
+    def test_the_labels_and_the_dry_run_lines_are_translated(self):
+        catalog = self.read('app/static/i18n.js')
+        html = self.read('app/static/index.html')
+        for label in ('Nettoyer les restes de template',
+                      'Créer un template vierge pour les types sans template'):
+            self.assertIn(label, html)
+            self.assertIn('"%s": [' % label, catalog)
+        for line in ('FIDÉLITÉ : restes de template conservés tels quels (option désactivée).',
+                     'FIDÉLITÉ : aucun template vierge créé (option désactivée).'):
+            self.assertIn('"%s": [' % line, catalog)
+
+    def test_the_dry_run_announces_what_the_options_will_do(self):
+        plan = {'clean_template_hints': False, 'blank_templates': True}
+        lines = [line for line in fidelity_notes(plan)]
+        self.assertEqual(lines, [
+            'FIDÉLITÉ : restes de template conservés tels quels (option désactivée).',
+            'FIDÉLITÉ : un template vierge sera créé pour chaque type importé sans template source.'])
+
+    def test_the_dry_run_defaults_to_the_engine_behaviour(self):
+        lines = list(fidelity_notes({}))
+        self.assertTrue(lines[0].endswith('retirés des corps importés.'))
+        self.assertIn('template vierge sera créé', lines[1])
 
 if __name__ == '__main__':
     unittest.main()

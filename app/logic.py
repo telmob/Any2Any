@@ -213,6 +213,22 @@ def identify_links(document, known_ids, self_id):
     return refs
 
 
+def fidelity_notes(plan):
+    """Announce, in the dry run, what the two fidelity options will do.
+
+    Both default to the engine behaviour: an import screen that predates
+    them still cleans the template leftovers and mints the blank templates.
+    """
+    if plan.get('clean_template_hints', True):
+        yield 'FIDÉLITÉ : lignes d’instruction et titres morts des templates Anytype retirés des corps importés.'
+    else:
+        yield 'FIDÉLITÉ : restes de template conservés tels quels (option désactivée).'
+    if plan.get('blank_templates', True):
+        yield 'FIDÉLITÉ : un template vierge sera créé pour chaque type importé sans template source.'
+    else:
+        yield 'FIDÉLITÉ : aucun template vierge créé (option désactivée).'
+
+
 def simulate(anytype, inventory, plan):
     """Yield a safe read-only preview; the importer is not implemented yet."""
     selection = plan.get('selection') or {}
@@ -361,6 +377,7 @@ def simulate(anytype, inventory, plan):
     yield f'BILAN : {len(visited)} objet(s) prévu(s), {extra} ajouté(s) par les liens, {errors} erreur(s) de lecture.'
     if plan.get('import_chats'):
         yield 'Chats : création de chats natifs sans messages, titre ni icône source.'
+    yield from fidelity_notes(plan)
     if plan.get('archive_chats'):
         from chat_archives import histories
         archives=histories(anytype,source_space['id'])

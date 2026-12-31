@@ -457,7 +457,9 @@ function plan(){
   return {mode:S.mode,source_space:src,selection:{kind:S.selection.kind,collection_id:S.selection.collectionId,
     type_keys:S.selection.typeKeys,ids:S.selection.ids},target,
     language:(window.Any2AnyI18n?.getLanguage?.()||'fr'),
-    files:$('files-option').checked,follow_links:S.selection.kind!=='space'&&$('links-option').checked,import_chats:$('chats-option').checked};
+    files:$('files-option').checked,follow_links:S.selection.kind!=='space'&&$('links-option').checked,import_chats:$('chats-option').checked,
+    clean_template_hints:$('hints-option')?!!$('hints-option').checked:true,
+    blank_templates:$('blank-templates-option')?!!$('blank-templates-option').checked:true};
 }
 
 function updateImportButton(){
