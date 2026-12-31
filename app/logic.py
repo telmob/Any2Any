@@ -226,7 +226,8 @@ def fidelity_notes(plan):
 
     All of them default to the engine behaviour: an import screen that
     predates them still cleans the template leftovers, mints the blank
-    templates and mirrors the source types.
+    templates, mirrors the source types, imports the archive and stars
+    what the source starred.
     """
     if plan.get('clean_template_hints', True):
         yield 'FIDÉLITÉ : lignes d’instruction et titres morts des templates Anytype retirés des corps importés.'
@@ -244,6 +245,10 @@ def fidelity_notes(plan):
         yield 'FIDÉLITÉ : les objets archivés et la corbeille de la source seront importés dans la corbeille Anytwo (restaurables en un clic).'
     else:
         yield 'FIDÉLITÉ : objets archivés et corbeille laissés de côté (option désactivée).'
+    if plan.get('import_favorites', True):
+        yield 'FIDÉLITÉ : les favoris de la source seront marqués favoris dans Anytwo (liste du compte, tous espaces confondus).'
+    else:
+        yield 'FIDÉLITÉ : favoris de la source non repris (option désactivée).'
 
 
 def simulate(anytype, inventory, plan):

@@ -5,9 +5,11 @@ December 2026 and had to be repaired by hand in the destination space.
 """
 from pathlib import Path
 import socket
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from anytwo_backend import add_account_favorites
 from anytype_templates import Templates
 from api_clients import Anytype, APIError, FileUnavailable, clean_items, local_binary
 from logic import build_inventory, fidelity_notes
@@ -274,7 +276,8 @@ class FidelityOptionsUiTests(unittest.TestCase):
 
     def test_both_options_are_offered_and_checked_by_default(self):
         html = self.read('app/static/index.html')
-        for ident in ('hints-option', 'blank-templates-option', 'types-option', 'archive-option'):
+        for ident in ('hints-option', 'blank-templates-option', 'types-option',
+                      'archive-option', 'favorites-option'):
             self.assertIn('id="%s" checked' % ident, html)
 
     def test_the_plan_carries_both_options(self):
@@ -288,6 +291,8 @@ class FidelityOptionsUiTests(unittest.TestCase):
         self.assertIn("?!!$('types-option').checked:true", script)
         self.assertIn("import_archived:$('archive-option')", script)
         self.assertIn("?!!$('archive-option').checked:true", script)
+        self.assertIn("import_favorites:$('favorites-option')", script)
+        self.assertIn("?!!$('favorites-option').checked:true", script)
 
     def test_the_labels_and_the_dry_run_lines_are_translated(self):
         catalog = self.read('app/static/i18n.js')
@@ -295,7 +300,8 @@ class FidelityOptionsUiTests(unittest.TestCase):
         for label in ('Nettoyer les restes de template',
                       'Créer un template vierge pour les types sans template',
                       'Recréer les types de la source dans Anytwo',
-                      'Importer les objets archivés et la corbeille'):
+                      'Importer les objets archivés et la corbeille',
+                      'Reprendre les favoris'):
             self.assertIn(label, html)
             self.assertIn('"%s": [' % label, catalog)
         for line in ('FIDÉLITÉ : restes de template conservés tels quels (option désactivée).',
@@ -303,20 +309,24 @@ class FidelityOptionsUiTests(unittest.TestCase):
                      'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).',
                      'FIDÉLITÉ : objets archivés et corbeille laissés de côté (option désactivée).',
                      'Archivé à la source : placé dans la corbeille Anytwo',
-                     'Dans la corbeille à la source : placé dans la corbeille Anytwo'):
+                     'Dans la corbeille à la source : placé dans la corbeille Anytwo',
+                     'FIDÉLITÉ : favoris de la source non repris (option désactivée).',
+                     'Favoris de la source laissés de côté (option désactivée).'):
             self.assertIn('"%s": [' % line, catalog)
         # A runtime value makes it a template entry, with its placeholder kept.
         self.assertIn('"Objet archivé non placé dans la corbeille : {}": [', catalog)
 
     def test_the_dry_run_announces_what_the_options_will_do(self):
         plan = {'clean_template_hints': False, 'blank_templates': True,
-                'mirror_types': False, 'import_archived': False}
+                'mirror_types': False, 'import_archived': False,
+                'import_favorites': False}
         lines = [line for line in fidelity_notes(plan)]
         self.assertEqual(lines, [
             'FIDÉLITÉ : restes de template conservés tels quels (option désactivée).',
             'FIDÉLITÉ : un template vierge sera créé pour chaque type importé sans template source.',
             'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).',
-            'FIDÉLITÉ : objets archivés et corbeille laissés de côté (option désactivée).'])
+            'FIDÉLITÉ : objets archivés et corbeille laissés de côté (option désactivée).',
+            'FIDÉLITÉ : favoris de la source non repris (option désactivée).'])
 
     def test_the_dry_run_defaults_to_the_engine_behaviour(self):
         lines = list(fidelity_notes({}))
@@ -324,6 +334,7 @@ class FidelityOptionsUiTests(unittest.TestCase):
         self.assertIn('template vierge sera créé', lines[1])
         self.assertIn('types de la source seront recréés', lines[2])
         self.assertIn('importés dans la corbeille Anytwo', lines[3])
+        self.assertIn('marqués favoris dans Anytwo', lines[4])
 
 
 class ArchivedAndBinTests(unittest.TestCase):
@@ -470,3 +481,109 @@ class BinFilingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+class FavoritesTests(unittest.TestCase):
+    """What the source starred is starred again, at the account level."""
+
+    def test_the_source_is_asked_for_its_starred_objects_in_one_pass(self):
+        api = Anytype(31009, 'key')
+        with patch('api_clients.paginated', return_value=[{'id': 'a'}, {'id': 'b'}]) as read:
+            self.assertEqual(api.starred('src'), ['a', 'b'])
+        self.assertEqual(read.call_args.kwargs['body'],
+                         {'filters': [{'property': 'starred', 'condition': 'equal', 'value': True}]})
+
+    def test_a_source_without_the_property_does_not_break_the_import(self):
+        api = Anytype(31009, 'key')
+        with patch('api_clients.paginated', side_effect=APIError('Filtre inconnu', 400)):
+            self.assertEqual(api.starred('src'), [])
+        with patch('api_clients.paginated', side_effect=APIError('Anytype indisponible', 500)):
+            with self.assertRaises(APIError):
+                api.starred('src')
+
+    def engine(self, starred, *, write=True):
+        source = Mock()
+        source.starred.return_value = starred
+        engine = Engine(source, object(), {'all': [], 'types': [], 'members': {}},
+                        {'source_space': {'id': 'src'}})
+        engine.dest_sid = 'dest'
+        engine.mapping = {'star': 'dst-star'}
+        with patch('anytwo_backend.add_account_favorites', return_value=[{'status': 'created'}]) as star:
+            result = engine.import_favorites({'star': {'name': 'PMP'}}, write=write)
+        return engine, star, result
+
+    def test_only_an_imported_object_is_starred_and_the_count_is_reported(self):
+        engine, star, result = self.engine(['star', 'outside'])
+        self.assertEqual(star.call_args.args[2],
+                         [{'source_id': 'star', 'target_id': 'dst-star', 'name': 'PMP'}])
+        self.assertEqual(engine.report['favorites_announced'], 2)
+        self.assertEqual(result, [{'status': 'created'}])
+
+    def test_the_option_off_counts_without_writing(self):
+        engine, star, result = self.engine(['star'], write=False)
+        star.assert_not_called()
+        self.assertEqual(engine.report['favorites_announced'], 1)
+        self.assertEqual(result, [])
+
+    def test_a_source_that_cannot_be_read_is_a_warning_not_a_failure(self):
+        source = Mock()
+        source.starred.side_effect = APIError('Lecture refusée', 500)
+        engine = Engine(source, object(), {'all': [], 'types': [], 'members': {}},
+                        {'source_space': {'id': 'src'}})
+        engine.dest_sid = 'dest'
+        self.assertEqual(engine.import_favorites({}), [])
+        self.assertTrue(any('Favoris de la source non lus' in warning
+                            for warning in engine.general_warnings))
+
+    def test_the_account_list_is_written_once_per_object_and_revives_a_removed_row(self):
+        api = SimpleNamespace(port=31310)
+        rows = {'any://o/dest/kept': {'id': 'any://o/dest/kept', 'pos': 'H!#,', 'removed': False},
+                'any://o/dest/back': {'id': 'any://o/dest/back', 'pos': 'H!#-', 'removed': True}}
+
+        def read(port, path, **kwargs):
+            if path == '/v1/account':
+                return {'techSpaceId': 'tech'}
+            if '/bundles/' in path:
+                self.assertIn('favorites', path)
+                return {'bundle': {'rootId': 'root'}}
+            if path.endswith('/parts'):
+                return {'parts': [{'key': 'entries', 'datasets': [
+                    {'key': 'entries', 'module': 'records', 'collection': 'favRecords'}]}]}
+            self.assertEqual(kwargs['body']['dataset'], 'favRecords')
+            return {'records': list(rows.values())}
+
+        def write(target, path, body):
+            self.assertEqual(path, '/spaces/tech/modify')
+            for record in body['records']:
+                rows[record['id']] = {'id': record['id'],
+                                      **{op['path']: op['value'] for op in record['ops']}}
+            return {}
+
+        favorites = [{'target_id': 'kept', 'name': 'Kept'},
+                     {'target_id': 'back', 'name': 'Back'},
+                     {'target_id': 'new', 'name': 'New'}]
+        with patch('anytwo_backend.local_get', side_effect=read), \
+             patch('anytwo_backend.target_write', side_effect=write) as writes:
+            statuses = [item['status'] for item in add_account_favorites(api, 'dest', favorites)]
+        self.assertEqual(statuses, ['existing', 'created', 'created'])
+        self.assertEqual(writes.call_count, 1)
+        self.assertFalse(rows['any://o/dest/back']['removed'])
+        self.assertEqual(rows['any://o/dest/new']['name'], 'New')
+        self.assertEqual(rows['any://o/dest/new']['parentId'], '')
+        self.assertLess(rows['any://o/dest/back']['pos'], rows['any://o/dest/new']['pos'])
+
+    def test_a_rejected_favorite_is_raised_and_the_engine_turns_it_into_a_warning(self):
+        api = SimpleNamespace(port=31310)
+
+        def read(port, path, **kwargs):
+            if path == '/v1/account':
+                return {'techSpaceId': 'tech'}
+            if '/bundles/' in path:
+                return {'bundle': {'rootId': 'root'}}
+            if path.endswith('/parts'):
+                return {'parts': [{'key': 'entries', 'datasets': [
+                    {'key': 'entries', 'module': 'records', 'collection': 'favRecords'}]}]}
+            return {'records': []}
+
+        with patch('anytwo_backend.local_get', side_effect=read), \
+             patch('anytwo_backend.target_write', return_value={'rejections': ['any://o/dest/new']}):
+            with self.assertRaises(APIError):
+                add_account_favorites(api, 'dest', [{'target_id': 'new', 'name': 'New'}])

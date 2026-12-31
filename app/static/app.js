@@ -461,7 +461,8 @@ function plan(){
     clean_template_hints:$('hints-option')?!!$('hints-option').checked:true,
     blank_templates:$('blank-templates-option')?!!$('blank-templates-option').checked:true,
     mirror_types:$('types-option')?!!$('types-option').checked:true,
-    import_archived:$('archive-option')?!!$('archive-option').checked:true};
+    import_archived:$('archive-option')?!!$('archive-option').checked:true,
+    import_favorites:$('favorites-option')?!!$('favorites-option').checked:true};
 }
 
 function updateImportButton(){

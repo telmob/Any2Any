@@ -30,6 +30,7 @@ __all__=[
     'delete_column','set_markdown','append_markdown','attach_file','get_file_info','create_editor_block',
     'local_get','local_binary','unwrap_list','owner_path','_segment','set_space_icon',
     'create_template','set_default_template','set_type_default_template',
+    'account_favorites_dataset','read_dataset_records','add_account_favorites',
 ]
 
 
@@ -171,4 +172,91 @@ def add_overview_widgets(api, sid, widgets):
             actual = saved.get(widget_id, {})
             if any(actual.get(key) != value for key, value in fields.items()):
                 raise APIError('Un widget ajouté à Overview n’a pas pu être confirmé')
+    return results
+def account_favorites_dataset(api):
+    """Locate the favourites of the account, which no space owns.
+
+    Measured against a running Anytwo on 2026-12-31: `/v1/account` names the
+    technical space of the account, the `favorites/v1` bundle lives there, and
+    its `entries` dataset takes one record per favourite, keyed by the
+    `any://o/<space>/<object>` address of the starred object. Starring is
+    therefore account level and crosses every space, exactly like the starred
+    list at the top of the sidebar.
+    """
+    account = local_get(api.port, '/v1/account')
+    tech = str(account.get('techSpaceId') or '')
+    if not tech:
+        raise APIError('Espace technique du compte introuvable : favoris non repris.')
+    space = f'/spaces/{_segment(tech)}'
+    bundle = local_get(api.port, f'/v1{space}/bundles/{_segment("favorites/v1")}').get('bundle', {})
+    root = bundle.get('rootId')
+    if not root:
+        raise APIError('Favoris indisponibles : identifiant du module introuvable')
+    parts = local_get(api.port, f'/v1{space}/types/{_segment(root)}/parts').get('parts', [])
+    dataset = next((ds['collection'] for part in parts if part.get('key') == 'entries'
+                    for ds in part.get('datasets', []) if ds.get('key') == 'entries'
+                    and ds.get('module') == 'records' and ds.get('collection')), None)
+    if not dataset:
+        raise APIError('Favoris indisponibles : jeu de données introuvable')
+    return space, root, dataset
+
+
+def read_dataset_records(api, space, root, dataset, incomplete, too_many):
+    """Read a whole records dataset, page by page, with its own error words."""
+    rows = {}
+    offset = 0
+    for _ in range(100):
+        result = local_get(api.port, f'/v1{space}/query', method='POST', body={
+            'objectId': root, 'dataset': dataset, 'sort': ['id'], 'offset': offset, 'limit': 200})
+        batch = unwrap_list(result)
+        if not batch or any(row['id'] in rows for row in batch):
+            if result.get('hasNext') or batch:
+                raise APIError(incomplete)
+            return rows
+        rows.update((row['id'], row) for row in batch)
+        if not result.get('hasNext') and len(batch) < 200:
+            return rows
+        offset += len(batch)
+    raise APIError(too_many)
+
+
+def add_account_favorites(api, sid, favorites):
+    """Star the imported copies of the objects the source had starred.
+
+    The row is keyed by the address of the destination object, so importing
+    the same object twice stars it once. A row the user unstarred by hand
+    carries `removed: true`: re-importing a starred object revives it, which
+    is what the second import is asking for. `name` is written because the
+    sidebar keeps its own copy of it; the icon stays the object's own.
+    """
+    space, root, dataset = account_favorites_dataset(api)
+    existing = read_dataset_records(api, space, root, dataset,
+                                    'Pagination des favoris incomplète',
+                                    'Trop de favoris : lecture interrompue')
+    position = max((row.get('pos') or '' for row in existing.values()), default='')
+    records, expected, results = [], {}, []
+    for favorite in favorites:
+        entry_id = 'any://o/' + sid + '/' + favorite['target_id']
+        old = existing.get(entry_id)
+        if old is not None and not old.get('removed'):
+            results.append({**favorite, 'status': 'existing'})
+            continue
+        position = next_overview_position(position)
+        fields = {'parentId': '', 'pos': position, 'removed': False,
+                  'name': str(favorite.get('name') or '')}
+        records.append({'id': entry_id, 'upsert': True, 'ops': [
+            {'type': '$set', 'path': key, 'value': value} for key, value in fields.items()]})
+        expected[entry_id] = fields
+        results.append({**favorite, 'status': 'created'})
+    if records:
+        result = target_write(api, space+'/modify', {'objectId': root, 'dataset': dataset, 'records': records})
+        if result.get('rejections'):
+            raise APIError('Anytwo a refusé un ou plusieurs favoris')
+        saved = read_dataset_records(api, space, root, dataset,
+                                     'Pagination des favoris incomplète',
+                                     'Trop de favoris : lecture interrompue')
+        for entry_id, fields in expected.items():
+            actual = saved.get(entry_id, {})
+            if any(actual.get(key) != value for key, value in fields.items()):
+                raise APIError('Un favori ajouté n’a pas pu être confirmé')
     return results

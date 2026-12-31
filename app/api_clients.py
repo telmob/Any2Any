@@ -318,6 +318,24 @@ class Anytype:
         sid = urllib.parse.quote(space_id, safe='')
         return paginated(self.port, f'/v2/spaces/{sid}/widgets', self.key)
 
+    def starred(self, space_id):
+        """Ids of the objects the user starred in Anytype.
+
+        Measured against a paired Anytype on 2026-12-31: the favourite is a
+        checkbox property named `starred` and it travels in no list payload,
+        so it takes a search pass of its own. A build that refuses the filter
+        is not an error: the pass is skipped and the import keeps going
+        without favourites.
+        """
+        try:
+            rows = self.search(space_id, [{'property': 'starred',
+                                           'condition': 'equal', 'value': True}])
+        except APIError as exc:
+            if exc.status in (400, 404, 422):
+                return []
+            raise
+        return [row['id'] for row in clean_items(rows)]
+
     def templates(self, space_id):
         sid = urllib.parse.quote(space_id, safe='')
         return paginated(self.port, f'/v2/spaces/{sid}/templates?ids=full', self.key)

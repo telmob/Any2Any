@@ -1217,6 +1217,42 @@ class Engine(ResumeSupport):
             self.widget_warnings.add('Widgets Overview non confirmés : '+str(exc))
             return []
 
+    def import_favorites(self, entries, *, write=True):
+        """Star in Anytwo what the source had starred, at the account level.
+
+        Favourites are not a property of the imported space: they are a list
+        of the account, shared by every space. Only an object that really
+        entered the import can be starred, and the count the source announced
+        goes to the report either way — with the option off, the dry run and
+        the report still say how many the source held.
+        """
+        from anytwo_backend import add_account_favorites
+
+        read_starred = getattr(self.source, 'starred', None)
+        if read_starred is None:
+            return []
+        try:
+            starred = read_starred(self.sid)
+        except APIError as exc:
+            self.general_warnings.add('Favoris de la source non lus : '+str(exc))
+            return []
+        self.report['favorites_announced'] = len(starred)
+        wanted = []
+        for source_id in starred:
+            target = self.mapping.get(source_id)
+            if not target:
+                continue
+            item = entries.get(source_id) or self._source_entries.get(source_id) or {}
+            wanted.append({'source_id': source_id, 'target_id': target,
+                           'name': str(item.get('name') or '')})
+        if not wanted or not write:
+            return []
+        try:
+            return add_account_favorites(self.target, self.dest_sid, wanted)
+        except (APIError, KeyError, TypeError, ValueError) as exc:
+            self.general_warnings.add('Favoris non repris : '+str(exc))
+            return []
+
     def col(self, key, name, existing=None):
         if key in self.col_cache:
             if existing and existing!=self.col_cache[key]:
@@ -2357,6 +2393,14 @@ class Engine(ResumeSupport):
             self.report['widgets'] = widgets
             count = sum(widget['status'] == 'created' for widget in widgets)
             yield self.emit('message', message=f'Overview Anytwo : {count} widget(s) ajouté(s), {len(widgets)-count} déjà présent(s).')
+        starring = self.plan.get('import_favorites', True)
+        favorites = self.import_favorites(entries, write=starring)
+        if favorites:
+            self.report['favorites'] = favorites
+            starred = sum(favorite['status'] == 'created' for favorite in favorites)
+            yield self.emit('message', message=f'Favoris Anytwo : {starred} ajouté(s), {len(favorites)-starred} déjà présent(s).')
+        elif not starring and self.report.get('favorites_announced'):
+            yield self.emit('message', message='Favoris de la source laissés de côté (option désactivée).')
         for warning in sorted(self.widget_warnings | self.general_warnings):
             yield self.emit('message', message='! '+warning)
         self.save_resume_state()
