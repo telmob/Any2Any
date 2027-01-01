@@ -370,6 +370,18 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     collections = Anytwo(STATE['settings']['anytwo_port']).collections(sid)
                 return self.response({'collections':collections})
+            if path == '/api/types':
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                sid = qs.get('space_id', [''])[0]
+                if STATE['demo']:
+                    types = [{'id':'target-task','key':'task','name':'Tâche'},
+                             {'id':'target-bookmark','key':'bookmark','name':'Favori'},
+                             {'id':'target-profile','key':'profile','name':'Contact'}]
+                elif not sid:
+                    types = []
+                else:
+                    types = Anytwo(STATE['settings']['anytwo_port']).types(sid)
+                return self.response({'types':types})
             if path == '/api/report/latest':
                 if STATE.get('latest_report') is None:
                     return self.response({'error':'Pas de rapport disponible.'},404)
