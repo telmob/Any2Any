@@ -5,6 +5,10 @@
   const STORAGE_KEY='any2any.language';
   const LEGACY_STORAGE_KEY='type2two.language';
   const messages={
+  "Cochez « créer aussi la collection » sur une ligne pour qu’une collection portant le nom du type naisse à côté du type ; les types du noyau Anytwo — Task, Bookmark, Profile, Note — sont proposés même dans un espace qui reste à créer.": [
+    "Tick “create the collection too” on a row for a collection bearing the type’s name to be born beside the type; the core Anytwo types — Task, Bookmark, Profile, Note — are offered even in a space that is still to be created.",
+    "Haken Sie in einer Zeile „auch die Sammlung erstellen“ an, damit neben dem Typ eine Sammlung mit dessen Namen entsteht; die Kern-Typen von Anytwo — Task, Bookmark, Profile, Note — werden auch in einem erst noch anzulegenden Space angeboten."
+  ],
   "CORRESPONDANCE DES TYPES": [
     "TYPE MAPPING",
     "TYPZUORDNUNG"
