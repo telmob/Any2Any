@@ -23,15 +23,15 @@ def compatible(kind,form,column):
 
 
 def validate(group,choices):
-    if not isinstance(choices,dict):raise APIError('Correspondances de propriétés invalides.',400)
+    if not isinstance(choices,dict):raise APIError('Invalid property mappings.',400)
     rows={row['key']:row for row in group['properties'] if not row.get('locked')}
-    if set(choices)!=set(rows):raise APIError('Validez un choix pour chaque propriété de la collection.',400)
+    if set(choices)!=set(rows):raise APIError('Confirm a choice for each property in the collection.',400)
     used={row['target']['id'] for row in group['properties'] if row.get('locked')}
     for key,value in choices.items():
         if value is None:continue
         if not isinstance(value,str) or value not in {candidate['id'] for candidate in rows[key]['candidates']}:
-            raise APIError('La propriété cible choisie ne correspond pas au nom et au type source.',400)
-        if value in used:raise APIError('Une propriété Anytwo ne peut pas recevoir deux propriétés Anytype distinctes.',400)
+            raise APIError('The chosen target property does not match the source name and type.',400)
+        if value in used:raise APIError('An Anytwo property cannot receive two distinct Anytype properties.',400)
         used.add(value)
     return choices
 

@@ -18,36 +18,36 @@
       card.button.disabled=!state.exists||state.busy||card.clearing;
       card.last.disabled=!state.last||state.busy||card.clearing||card.lastDone;card.runId=state.last;
       if(state.busy&&card.retries<3&&global.setTimeout){card.retries++;global.setTimeout(()=>update(card),1000);}
-      card.status.textContent=t(state.busy?'Nettoyage indisponible pendant un import.':state.exists?'':'Aucune donnée de reprise à supprimer.');
+      card.status.textContent=t(state.busy?'Cleanup is unavailable during an import.':state.exists?'':'No resume data to delete.');
     }catch(error){card.status.textContent=error.message;card.button.disabled=true;}
   }
   function append(root,report={},options={}){
     let wrapper=null;
-    if(options.compact){wrapper=document.createElement('details');wrapper.className='resume-compact';line(wrapper,'Supprimer les données de reprise','summary');root.append(wrapper);root=wrapper;}
+    if(options.compact){wrapper=document.createElement('details');wrapper.className='resume-compact';line(wrapper,'Delete resume data','summary');root.append(wrapper);root=wrapper;}
     const box=document.createElement('section');box.className='resume-card';box.hidden=!wrapper;if(wrapper)wrapper.hidden=true;root.append(box);
-    line(box,'Données de reprise Anytype','h3');
-    line(box,'Chaque import effectué enregistre un journal pour permettre la reprise.');
+    line(box,'Anytype resume data','h3');
+    line(box,'Each import saves a journal so it can be resumed.');
     const bullets=line(box,'','ul');
-    line(bullets,'Conservez ces données pour reprendre un import ou éviter les doublons lors des prochains imports.','li');
-    line(bullets,'Supprimez-les pour repartir de zéro ou ne pas conserver le journal sur cet ordinateur.','li');
+    line(bullets,'Keep this data to resume an import or avoid duplicates in later imports.','li');
+    line(bullets,'Delete it to start over or avoid keeping the journal on this computer.','li');
     const status=line(box,'','p');status.setAttribute('role','status');
     const actions=line(box,'','div');actions.className='resume-actions';
-    const button=line(actions,'Supprimer les données de reprise','button');button.type='button';button.className='btn ghost small';button.disabled=true;
-    button.textContent=t('Supprimer toutes les données de reprise');
-    const last=line(actions,'Supprimer les données du dernier import','button');last.type='button';last.className='btn ghost small';last.disabled=true;
+    const button=line(actions,'Delete resume data','button');button.type='button';button.className='btn ghost small';button.disabled=true;
+    button.textContent=t('Delete all resume data');
+    const last=line(actions,'Delete the last import’s resume data','button');last.type='button';last.className='btn ghost small';last.disabled=true;
     const card={root,box:wrapper||box,status,button,last,lastDone:false,runId:null,always:!!options.always,clearing:false,retries:0,query:options.query||''};cards.add(card);
     last.addEventListener('click',async()=>{
-      if(last.disabled||!global.confirm(t('Supprimer les données de reprise du dernier import ? Les correspondances utilisées par d’autres imports seront conservées.')))return;
+      if(last.disabled||!global.confirm(t('Delete the last import’s resume data? Mappings used by other imports will be kept.')))return;
       card.clearing=true;last.disabled=button.disabled=true;
-      try{await api('/api/resume/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({last:true,run_id:card.runId})});card.lastDone=true;await refresh();status.textContent=t('Données du dernier import supprimées. Les correspondances partagées ont été conservées.');}
+      try{await api('/api/resume/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({last:true,run_id:card.runId})});card.lastDone=true;await refresh();status.textContent=t('Last import data deleted. Shared mappings were kept.');}
       catch(error){status.textContent=error.message;}finally{card.clearing=false;button.disabled=false;}
     });
     button.addEventListener('click',async()=>{
-      if(button.disabled||!global.confirm(t('Supprimer les données de reprise de tous les imports Anytype de ce profil ? Vous perdrez les correspondances utilisées pour reprendre et éviter les doublons. Les documents Anytwo, bilans et autorisations seront conservés.')))return;
+      if(button.disabled||!global.confirm(t('Delete resume data for all Anytype imports in this profile? The mappings used to resume and prevent duplicates will be lost. Anytwo documents, reports and authorizations will be kept.')))return;
       card.clearing=true;button.disabled=true;
       try{
         await api('/api/resume/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-        card.lastDone=true;await refresh();box.hidden=false;status.textContent=t('Données de reprise supprimées. Les documents Anytwo, bilans et autorisations sont conservés.');
+        card.lastDone=true;await refresh();box.hidden=false;status.textContent=t('Resume data deleted. Anytwo documents, reports and authorizations are kept.');
       }catch(error){status.textContent=error.message;button.disabled=false;}
       finally{card.clearing=false;}
     });

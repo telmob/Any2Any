@@ -14,15 +14,15 @@
   if(!root)return;
   const old=cards.get(root);if(old&&old.kind===kind&&old.space===space)return;
   root.replaceChildren();root.hidden=true;root.className='import-history';
-  node('h3','Imports précédents',root);
-  node('p','Les données enregistrées permettent de reprendre les imports et d’éviter les doublons. Leur suppression ne supprime pas les documents importés.',root);
+  node('h3','Previous imports',root);
+  node('p','Saved data lets you resume imports and avoid duplicates. Deleting it does not delete imported documents.',root);
   const actions=node('div','',root);actions.className='resume-actions';
-  const all=node('button','Supprimer toutes les données d’import',actions),scoped=node('button','Supprimer les données d’import concernées',actions);
+  const all=node('button','Delete all import data',actions),scoped=node('button','Delete matching import data',actions);
   for(const button of [all,scoped]){button.type='button';button.className='btn ghost small';button.disabled=true;}
   scoped.hidden=true;const status=node('p','',root);status.setAttribute('role','status');
   const card={root,kind,space,all,scoped,status};cards.set(root,card);
   async function clear(targeted){
-   if(!global.confirm(t('Supprimer ces données locales d’import ? Les documents dans Anytwo seront conservés.')))return;
+   if(!global.confirm(t('Delete this local import data? Anytwo documents will be kept.')))return;
    all.disabled=scoped.disabled=true;
    try{await request('/api/import-data/clear',{source_kind:kind,...(targeted?{source_space:space}:{})});await refresh();await global.Any2AnyPrivacy?.refresh();}
    catch(error){status.textContent=error.message;await update(card);}

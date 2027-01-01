@@ -131,7 +131,7 @@ class Templates:
             reasons.setdefault(oid, ['Template du type source « '+key+' »'])
         missing = required - self.rows.keys()
         if missing:
-            self.warnings.add('Templates référencés par une vue mais indisponibles : '+str(len(missing)))
+            self.warnings.add('Templates referenced by a view but unavailable: '+str(len(missing)))
 
     def scopes(self, source_id, entries):
         engine = self.engine
@@ -174,7 +174,7 @@ class Templates:
                         self.write_value(engine.target, engine.dest_sid, engine.mapping[oid], cid, pid, value)
                         self.mirrored.add((oid, cid, str(pid)))
                     except (APIError, KeyError, TypeError, ValueError) as exc:
-                        result['errors'].append('Propriété de template non reproduite : '+str(exc))
+                        result['errors'].append('Template property not reproduced: '+str(exc))
 
     def mint_missing(self, entries, docs):
         """Create a blank template for an imported type that has none.
@@ -226,7 +226,7 @@ class Templates:
                     request=engine.page_creation_request(name, list(scopes), template=True,
                                                          type_key=type_key))
             except (APIError, TypeError, ValueError, KeyError) as exc:
-                self.warnings.add('Template vierge non créé : ' + str(exc))
+                self.warnings.add('Blank template not created: ' + str(exc))
                 continue
             self.warnings.update(notes)
             engine.mapping[source_id] = target
@@ -373,7 +373,7 @@ class Templates:
                 try:
                     columns = list_columns(engine.target, engine.dest_sid, cid)
                 except (APIError, TypeError, ValueError, KeyError) as exc:
-                    self.warnings.add('Propriétés du template non complétées : ' + str(exc))
+                    self.warnings.add('Template properties not completed: ' + str(exc))
                     continue
                 for column in columns:
                     pid = str(column.get('id') or '')
@@ -386,7 +386,7 @@ class Templates:
                         self.seeded.append({'source_id': oid, 'collection_id': cid,
                                             'property_id': pid, 'name': column.get('name')})
                     except (APIError, TypeError, ValueError, KeyError) as exc:
-                        self.warnings.add('Propriété de template non initialisée : ' + str(exc))
+                        self.warnings.add('Template property not initialized: ' + str(exc))
         return self.seeded
 
     def defaults(self, entries, docs):
@@ -411,18 +411,18 @@ class Templates:
                     choices[cid] = {selected} if selected and selected not in ('blank', 'none') else set()
                 configured = {v['default_template_id'] for v in views if v.get('default_template_id')}
                 if len(configured) > 1:
-                    self.warnings.add('Templates différents selon les vues : seul le défaut de la vue active est appliqué à la collection Anytwo')
+                    self.warnings.add('Templates differ between views: only the active view\'s default is applied to the Anytwo collection')
         installed = []
         for cid, source_ids in choices.items():
             if not cid or not source_ids:
                 continue
             if len(source_ids) != 1:
-                self.warnings.add('Templates par défaut concurrents dans une collection cible : aucun défaut arbitraire appliqué')
+                self.warnings.add('Conflicting default templates in a destination collection: no arbitrary default applied')
                 continue
             oid = next(iter(source_ids))
             result = engine.results.get(oid, {})
             if not result.get('target_id') or result.get('errors'):
-                self.warnings.add('Template par défaut non appliqué : template non importé complètement')
+                self.warnings.add('Default template not applied: template not fully imported')
                 continue
             try:
                 set_default_template(engine.target, engine.dest_sid, cid, engine.mapping[oid],
@@ -430,7 +430,7 @@ class Templates:
                         isinstance(getattr(engine,'resumed_collections',None),set) and cid in engine.resumed_collections)
                 installed.append({'collection_id':cid, 'source_id':oid, 'target_id':engine.mapping[oid]})
             except APIError as exc:
-                self.warnings.add('Template par défaut non appliqué : '+str(exc))
+                self.warnings.add('Default template not applied: '+str(exc))
         # Le bouton de création d'un type porte son propre défaut : sans lui,
         # un type miroir offre une page vide là où la source avait un template.
         type_defaults = []
@@ -449,7 +449,7 @@ class Templates:
             oid = chosen[0]
             result = engine.results.get(oid)
             if result is not None and (not result.get('target_id') or result.get('errors')):
-                self.warnings.add('Template par défaut du type non appliqué : template non importé complètement')
+                self.warnings.add('Default template of the type not applied: template not fully imported')
                 continue
             try:
                 set_type_default_template(engine.target, engine.dest_sid, handle, engine.mapping[oid])
@@ -475,7 +475,7 @@ class Templates:
                     self.write_value(engine.target, engine.dest_sid, engine.mapping[oid], 'any', 'template',
                                      {'id':engine.mapping[templates[0]], 'version':1})
                 except APIError as exc:
-                    self.warnings.add('Référence au template non appliquée : '+str(exc))
+                    self.warnings.add('Template reference not applied: '+str(exc))
         engine.report['templates'] = {'defaults':installed, 'type_defaults':type_defaults,
             'seeded':self.seeded, 'minted':self.minted, 'objects':[
             {'source_id':oid, 'target_id':engine.mapping.get(oid), 'template_for':row['template_for']}

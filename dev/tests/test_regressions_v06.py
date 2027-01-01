@@ -90,7 +90,7 @@ class RegressionV06(unittest.TestCase):
         issues=set()
         result=render_blocks({'blocks':[{'type':'table',
           'columns':[{'id':'a','width':120},{'id':'b','width':180}],
-          'rows':[{'is_header':True,'cells':['Désignation','Terminé']},
+          'rows':[{'is_header':True,'cells':['Désignation','Complete']},
                   {'cells':[{'type':'paragraph','text':'Texte **gras**'},
                             {'type':'checkbox','checked':True,'text':'Validé'}]}]}]},
           {},'sid',{},False,lambda *_:None,issues)

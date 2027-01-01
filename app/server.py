@@ -158,7 +158,7 @@ def save_settings():
     def encoded(value,keep):
         if not value or not keep:return ''
         result=protected_encode(value)
-        if not result:raise APIError('Mémorisation sécurisée indisponible. Décochez la mémorisation pour utiliser la session seulement.')
+        if not result:raise APIError('Secure storage unavailable. Disable remembering to use this session only.')
         return result
     data={'anytwo_port':settings.get('anytwo_port'), 'anytype_port':settings.get('anytype_port',31009),
           'anytype_key':encoded(settings.get('anytype_key'),remember),'anytype_remember':remember}
@@ -256,19 +256,19 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self):
         content_type = self.headers.get('Content-Type','')
         if not content_type.startswith('application/json'):
-            raise ValueError('Requête JSON attendue.')
+            raise ValueError('JSON request expected.')
         size = int(self.headers.get('Content-Length', '0'))
         if not 0 <= size <= 1_000_000:
-            raise ValueError('Requête trop volumineuse.')
+            raise ValueError('Request too large.')
         return json.loads(self.rfile.read(size) or b'{}')
 
     def do_GET(self):
         if not self._host_ok():
-            return self.response({'error':'Hôte refusé.'}, 403)
+            return self.response({'error':'Host refused.'}, 403)
         path = urllib.parse.urlsplit(self.path).path
         if path == '/':
             path = '/index.html'
-        if path in ('/index.html', '/app.js', '/style.css', '/pair.html', '/pair.js', '/i18n.js', '/import-data.js', '/report.js', '/privacy.js', '/property-matching.js', '/anytwo-logo.png', '/anytype-logo.svg'):
+        if path in ('/index.html', '/app.js', '/style.css', '/pair.html', '/pair.js', '/import-data.js', '/report.js', '/privacy.js', '/property-matching.js', '/anytwo-logo.png', '/anytype-logo.svg'):
             file = STATIC / path.lstrip('/')
             if file.exists():
                 data = file.read_bytes()
@@ -278,17 +278,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 return
         if not self._origin_ok():
-            self.response({'error': 'Origine refusée.'}, 403)
+            self.response({'error': 'Origin refused.'}, 403)
             return
         try:
             if path == '/api/check/anytype':
                 if STATE['demo']:
-                    return self.response({'state':'ok','detail':'Mode démonstration'})
+                    return self.response({'state':'ok','detail':'Demo mode'})
                 s = STATE['settings']
                 return self.response(Anytype(s['anytype_port'], s['anytype_key']).check())
             if path == '/api/check/anytwo':
                 if STATE['demo']:
-                    return self.response({'state':'ok','detail':'Mode démonstration','port':31310})
+                    return self.response({'state':'ok','detail':'Demo mode','port':31310})
                 with LOCK:
                     preferred = STATE['settings'].get('anytwo_port')
                 port = discover_anytwo_port(preferred)
@@ -302,7 +302,7 @@ class Handler(BaseHTTPRequestHandler):
                 # Probe first configured port for an actionable status instead of a generic error.
                 initial = int(preferred or 31310)
                 diagnostics = probe_anytwo(initial)
-                if 'Connexion impossible' in diagnostics.get('detail', ''):
+                if 'Connection failed' in diagnostics.get('detail', ''):
                     diagnostics['detail'] = (
                         f'Anytwo non détecté (port {initial}). Vérifiez que le client est ouvert '
                         'et que son moteur local est démarré. Vous pouvez saisir le port utilisé par any.exe.')
@@ -383,9 +383,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self._host_ok():
-            return self.response({'error':'Hôte refusé.'}, 403)
+            return self.response({'error':'Host refused.'}, 403)
         if not self._origin_ok():
-            return self.response({'error':'Origine refusée.'},403)
+            return self.response({'error':'Origin refused.'},403)
         try:
             data = self._json()
             path = urllib.parse.urlsplit(self.path).path
@@ -402,18 +402,18 @@ class Handler(BaseHTTPRequestHandler):
                 if 'anytype_key' in data:
                     s['anytype_key'] = str(data['anytype_key']).strip()
                 if 'anytype_remember' in data:
-                    if not isinstance(data['anytype_remember'],bool):raise ValueError('Choix de mémorisation invalide.')
+                    if not isinstance(data['anytype_remember'],bool):raise ValueError('Invalid storage preference.')
                     s['anytype_remember']=data['anytype_remember']
                 save_settings()
                 return self.response({'ok':True})
             if path == '/api/import-data/clear':
-                if not IMPORT_LOCK.acquire(blocking=False):return self.response({'error':'Un autre import est déjà en cours.'},409)
+                if not IMPORT_LOCK.acquire(blocking=False):return self.response({'error':'Another import is already running.'},409)
                 try:return self.response(import_data(data.get('source_kind','anytype'),data.get('source_space'),clear=True))
                 finally:IMPORT_LOCK.release()
             if path == '/api/resume/clear':
                 if STATE['demo']:return self.response({'removed_bytes':0})
                 if not IMPORT_LOCK.acquire(blocking=False):
-                    return self.response({'error':'Un autre import est déjà en cours.'},409)
+                    return self.response({'error':'Another import is already running.'},409)
                 try:
                     if data.get('last'):
                         last_run(CONFIG_DIR/'imports.sqlite3',delete=True,expected=data.get('run_id'));removed=0
@@ -422,7 +422,7 @@ class Handler(BaseHTTPRequestHandler):
                 except APIError as exc:
                     return self.response({'error':str(exc)},409 if exc.status==409 else 500)
                 except OSError:
-                    return self.response({'error':'Suppression des données de reprise incomplète. Réessayez après avoir fermé les autres instances.'},500)
+                    return self.response({'error':'Resume data deletion incomplete. Close other instances and try again.'},500)
                 finally:IMPORT_LOCK.release()
             if path == '/api/pair/start':
                 return self.response(Anytype(STATE['settings']['anytype_port']).challenge())
@@ -431,7 +431,7 @@ class Handler(BaseHTTPRequestHandler):
                     data.get('challenge_id',''), data.get('code',''))
                 key = result.get('api_key')
                 if not key:
-                    raise APIError('Anytype n’a pas renvoyé de clé API.')
+                    raise APIError('Anytype did not return an API key.')
                 STATE['settings']['anytype_key'] = key
                 save_settings()
                 return self.response({'ok':True,'remembered':bool(STATE['settings'].get('anytype_remember',secure_storage()))})
@@ -445,7 +445,7 @@ class Handler(BaseHTTPRequestHandler):
                     pending=(job or {}).get('property_review')
                     if (not job or job['id']!=data.get('request_id') or not pending
                             or pending['id']!=data.get('review_id') or pending['ready'].is_set()):
-                        return self.response({'error':'Ce choix de propriétés n’est plus attendu.'},409)
+                        return self.response({'error':'This property choice is no longer pending.'},409)
                     try:pending['choices']=validate(pending['group'],data.get('choices'))
                     except APIError as exc:return self.response({'error':str(exc)},400)
                     pending['ready'].set()
@@ -466,15 +466,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def _stream_import(self, plan):
         if STATE['demo']:
-            return self.response({'error':'Import réel désactivé dans le mode démonstration.'},400)
+            return self.response({'error':'Real import disabled in demo mode.'},400)
         sid=(plan.get('source_space') or {}).get('id')
         inventory=STATE['inventories'].get(sid)
         if inventory is None or not sid:
-            return self.response({'error':'Recharger l’inventaire Anytype avant l’import.'},400)
+            return self.response({'error':'Reload the Anytype inventory before importing.'},400)
         if plan.get('mode') != 'simple':
-            return self.response({'error':'Le mode synchronisation ne permet pas encore l’import réel.'},400)
+            return self.response({'error':'Synchronization mode does not support real import yet.'},400)
         if not IMPORT_LOCK.acquire(blocking=False):
-            return self.response({'error':'Un autre import est déjà en cours.'},409)
+            return self.response({'error':'Another import is already running.'},409)
         with LOCK:
             STATE['latest_report']=None
             job = {'id':str(uuid.uuid4()), 'cancel':threading.Event()}
@@ -484,7 +484,7 @@ class Handler(BaseHTTPRequestHandler):
         journal=None
         def check():
             if job['cancel'].is_set():
-                raise APIError('Import arrêté. Relancez la même sélection vers le même espace pour reprendre sans doublons.',499)
+                raise APIError('Import stopped. Run the same selection into the same space to resume without duplicates.',499)
         def send(event):
             self.wfile.write((json.dumps(event,ensure_ascii=False)+'\n').encode('utf-8'))
             self.wfile.flush()
@@ -522,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
             if engine is not None:
                 for result in engine.results.values():
                     if result['status'] in ('pending','created'):
-                        result['errors'].append('Traitement interrompu avant la fin de cet objet.')
+                        result['errors'].append('Processing interrupted before this object was completed.')
                         result['status']='partial' if result['target_id'] else 'error'
                 report=engine.finish_report(status='interrupted',error=str(exc))
             else:
@@ -554,7 +554,7 @@ class Handler(BaseHTTPRequestHandler):
         sid = (plan.get('source_space') or {}).get('id')
         inventory = STATE['inventories'].get(sid)
         if inventory is None:
-            return self.response({'error':'Inventaire manquant : rechargez l’espace.'},400)
+            return self.response({'error':'Inventory missing: reload the space.'},400)
         s = STATE['settings']
         api = DemoAnytype() if STATE['demo'] else Anytype(s['anytype_port'], s['anytype_key'])
         self._headers('application/x-ndjson; charset=utf-8')
@@ -585,7 +585,7 @@ def find_available(start):
             pass
         finally:
             sock.close()
-    raise RuntimeError('Aucun port web local disponible.')
+    raise RuntimeError('No local web port available.')
 
 
 def configure_runtime(profile_name):
@@ -598,9 +598,9 @@ def configure_runtime(profile_name):
 def main():
     if hasattr(sys.stdout,'reconfigure'):sys.stdout.reconfigure(encoding='utf-8',errors='replace')
     parser = argparse.ArgumentParser(description='Any2Any: import Anytype into Anytwo.')
-    parser.add_argument('--demo', action='store_true', help='Interface avec données fictives sans APIs')
-    parser.add_argument('--profile', choices=tuple(PROFILES), default=RUNTIME_PROFILE.name, help='Profil de configuration (application commune ou développement isolé)')
-    parser.add_argument('--port', type=int, default=None, help='Port web (par défaut : celui du profil)')
+    parser.add_argument('--demo', action='store_true', help='Interface with sample data, without APIs')
+    parser.add_argument('--profile', choices=tuple(PROFILES), default=RUNTIME_PROFILE.name, help='Settings profile (unified app or isolated development)')
+    parser.add_argument('--port', type=int, default=None, help='Web port (default: profile port)')
     parser.add_argument('--no-browser', action='store_true', help='Ne pas ouvrir le navigateur')
     args = parser.parse_args()
     configure_runtime(args.profile)
@@ -611,9 +611,9 @@ def main():
     server = ThreadingHTTPServer(('127.0.0.1',port), Handler)
     url = f'http://127.0.0.1:{port}'
     print(f'Any2Any [{RUNTIME_PROFILE.name}] · Anytype → Anytwo: {url}', flush=True)
-    print(f'Configuration et rapports isolés : {CONFIG_DIR}',flush=True)
+    print(f'Isolated settings and reports: {CONFIG_DIR}',flush=True)
     print('Anytype: local API. The source stays read-only.',flush=True)
-    print('Mode démo : aucun import réel.' if args.demo else 'Import simple disponible : écriture dans Anytwo après confirmation.', flush=True)
+    print('Demo mode: no real import.' if args.demo else 'Simple import available: writes to Anytwo after confirmation.', flush=True)
     if not args.no_browser:
         threading.Timer(0.6, lambda:webbrowser.open(url)).start()
     try:

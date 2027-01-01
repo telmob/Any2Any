@@ -253,13 +253,13 @@ class TemplateHintTests(unittest.TestCase):
             {'type': 'paragraph', 'text': 'Crie novas tarefas ou vincule existentes (@)'},
             {'type': 'paragraph', 'text': 'Texto real da nota.'}], issues)
         self.assertEqual(blocks, [{'type': 'paragraph', 'text': 'Texto real da nota.'}])
-        self.assertIn('Ligne d’instruction de template Anytype retirée', issues)
+        self.assertIn('Anytype template instruction line removed', issues)
 
     def test_a_heading_keeps_its_label_without_the_marker(self):
         issues = set()
         blocks = clean_template_hints([{'type': 'heading_3', 'text': '**Tarefas**: **(@)'}], issues)
         self.assertEqual(blocks, [{'type': 'heading_3', 'text': 'Tarefas'}])
-        self.assertIn('Marqueur d’instruction de template Anytype retiré', issues)
+        self.assertIn('Anytype template instruction marker removed', issues)
 
     def test_ordinary_text_is_never_touched(self):
         issues = set()
@@ -278,7 +278,7 @@ class DeadLinkTests(unittest.TestCase):
         text = replace_inline_links('### [Arquivos](anytype://object?objectId=ot-file)',
                                     {}, 'dest', {}, issues)
         self.assertEqual(text, '### Arquivos')
-        self.assertIn('Lien vers un objet non importé', issues)
+        self.assertIn('Link to an object that was not imported', issues)
 
     def test_a_mapped_link_still_becomes_the_destination_address(self):
         issues = set()
@@ -325,28 +325,28 @@ class FidelityOptionsUiTests(unittest.TestCase):
     def test_the_labels_and_the_dry_run_lines_are_translated(self):
         catalog = self.read('app/static/i18n.js')
         html = self.read('app/static/index.html')
-        for label in ('Nettoyer les restes de template',
-                      'Créer un template vierge pour les types sans template',
-                      'Recréer les types de la source dans Anytwo',
-                      'Importer les objets archivés et la corbeille',
-                      'Reprendre les favoris',
-                      'Importer les fichiers sans objet',
-                      'Importer les bookmarks en favoris natifs'):
+        for label in ('Clear the template leftovers',
+                      'Create a blank template for types without one',
+                      'Recreate the source types in Anytwo',
+                      'Import the archived objects and the bin',
+                      'Carry the favourites over',
+                      'Import the files without an object',
+                      'Import the bookmarks as native bookmarks'):
             self.assertIn(label, html)
             self.assertIn('"%s": [' % label, catalog)
-        for line in ('FIDÉLITÉ : restes de template conservés tels quels (option désactivée).',
-                     'FIDÉLITÉ : aucun template vierge créé (option désactivée).',
-                     'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).',
-                     'FIDÉLITÉ : objets archivés et corbeille laissés de côté (option désactivée).',
-                     'Archivé à la source : placé dans la corbeille Anytwo',
-                     'Dans la corbeille à la source : placé dans la corbeille Anytwo',
-                     'FIDÉLITÉ : favoris de la source non repris (option désactivée).',
-                     'Favoris de la source laissés de côté (option désactivée).',
-                     'FIDÉLITÉ : fichiers sans objet laissés dans la source (option désactivée).',
-                     'FIDÉLITÉ : bookmarks importés en page avec un lien titré (option désactivée).'):
+        for line in ('FIDELITY: template leftovers kept as they are (option disabled).',
+                     'FIDELITY: no blank template created (option disabled).',
+                     'FIDELITY: types not recreated; objects are born as pages (option disabled).',
+                     'FIDELITY: archived objects and bin left aside (option disabled).',
+                     'Archived at the source: filed into the Anytwo bin',
+                     'In the bin at the source: filed into the Anytwo bin',
+                     'FIDELITY: favourites of the source not carried over (option disabled).',
+                     'Favourites of the source left aside (option disabled).',
+                     'FIDELITY: files without an object left in the source (option disabled).',
+                     'FIDELITY: bookmarks imported as pages with a titled link (option disabled).'):
             self.assertIn('"%s": [' % line, catalog)
         # A runtime value makes it a template entry, with its placeholder kept.
-        self.assertIn('"Objet archivé non placé dans la corbeille : {}": [', catalog)
+        self.assertIn('"Archived object not filed into the bin: {}": [', catalog)
 
     def test_the_dry_run_announces_what_the_options_will_do(self):
         plan = {'clean_template_hints': False, 'blank_templates': True,
@@ -354,19 +354,19 @@ class FidelityOptionsUiTests(unittest.TestCase):
                 'import_favorites': False}
         lines = [line for line in fidelity_notes(plan)]
         self.assertEqual(lines, [
-            'FIDÉLITÉ : restes de template conservés tels quels (option désactivée).',
-            'FIDÉLITÉ : un template vierge sera créé pour chaque type importé sans template source.',
-            'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).',
-            'FIDÉLITÉ : objets archivés et corbeille laissés de côté (option désactivée).',
-            'FIDÉLITÉ : favoris de la source non repris (option désactivée).',
+            'FIDELITY: template leftovers kept as they are (option disabled).',
+            'FIDELITY: a blank template will be created for every imported type without a source template.',
+            'FIDELITY: types not recreated; objects are born as pages (option disabled).',
+            'FIDELITY: archived objects and bin left aside (option disabled).',
+            'FIDELITY: favourites of the source not carried over (option disabled).',
             'FIDÉLITÉ : les bookmarks de la source deviendront des favoris natifs, '
             'avec leur URL et leur favicon, au lieu de pages portant un lien.'])
 
     def test_the_dry_run_announces_the_two_last_options_when_they_are_off(self):
         plan = {'files': True, 'orphan_files': False, 'native_bookmarks': False}
         lines = list(fidelity_notes(plan))
-        self.assertIn('FIDÉLITÉ : bookmarks importés en page avec un lien titré (option désactivée).', lines)
-        self.assertIn('FIDÉLITÉ : fichiers sans objet laissés dans la source (option désactivée).', lines)
+        self.assertIn('FIDELITY: bookmarks imported as pages with a titled link (option disabled).', lines)
+        self.assertIn('FIDELITY: files without an object left in the source (option disabled).', lines)
 
     def test_the_orphan_line_is_silent_when_the_files_are_not_imported(self):
         # Nothing to say about files without an object when no file travels.
@@ -833,40 +833,40 @@ class FidelityTranslationTests(unittest.TestCase):
         self.catalog = (self.root / 'app/static/i18n.js').read_text(encoding='utf-8')
 
     def test_the_plain_diagnostics_are_in_the_catalogue(self):
-        for line in ('Colonnes portées par le type indisponibles : les propriétés restent sur la collection',
-                      'Création du type : identifiant absent de la réponse.',
-                      'Création du type impossible.',
-                      'Le contrat local n’annonce pas la création de types',
-                      'Le template par défaut du type n’a pas pu être confirmé.',
-                      'Miroir de types désactivé : les objets naissent en page.',
-                      'Template par défaut du type non appliqué : template non importé complètement',
-                      'Type Favori indisponible : favoris importés en page',
-                      'Fichiers de la source sans objet importé',
-                      'Fichiers sans objet laissés dans la source (option désactivée).',
-                      'FIDÉLITÉ : les fichiers que la source ne rattache à aucun objet seront importés et rassemblés sur une page de l’espace cible.',
-                      'FIDÉLITÉ : fichiers sans objet laissés dans la source (option désactivée).',
-                      'FIDÉLITÉ : les bookmarks de la source deviendront des favoris natifs, avec leur URL et leur favicon, au lieu de pages portant un lien.',
-                      'FIDÉLITÉ : bookmarks importés en page avec un lien titré (option désactivée).'):
+        for line in ('Columns carried by the type unavailable: the properties stay on the collection',
+                      'Type creation: ID missing from the response.',
+                      'Type creation failed.',
+                      'The local contract does not announce type creation',
+                      'The default template of the type could not be confirmed.',
+                      'Type mirror disabled: objects are born as pages.',
+                      'Default template of the type not applied: template not fully imported',
+                      'Bookmark type unavailable: bookmarks imported as pages',
+                      'Source files without an imported object',
+                      'Files without an object left in the source (option disabled).',
+                      'FIDELITY: the files the source attaches to no object will be imported and gathered on one page of the destination space.',
+                      'FIDELITY: files without an object left in the source (option disabled).',
+                      'FIDELITY: the bookmarks of the source will become native bookmarks, with their URL and their favicon, instead of pages carrying a link.',
+                      'FIDELITY: bookmarks imported as pages with a titled link (option disabled).'):
             self.assertIn('"%s": [' % line, self.catalog)
 
     def test_the_diagnostics_carrying_a_value_keep_their_placeholder(self):
-        for line in ('Fichier non disponible localement : aucune réponse en {} s',
-                      'Fichier sans objet non récupéré : {}',
-                      'Fichiers sans objet : {}/{}…',
-                      'Fichiers sans objet : {} importé(s), {} indisponible(s).',
-                      'Fichiers sans objet non listés : {}',
-                      'Page des fichiers sans objet non créée : {}',
-                      'Liste des fichiers sans objet : {}',
-                      'Module Favoris non installé dans l’espace cible : {}',
-                      'URL du favori non écrite : {}',
-                      'Types de l’espace cible non lus : {}',
-                      'Type « {} » non créé dans Anytwo : {}',
-                      'Type « {} » refusé par Anytwo : objet créé en page',
-                      'Types Anytwo : {} créé(s), {} réutilisé(s).',
-                      'Template par défaut du type « {} » non appliqué : {}',
-                      'Templates concurrents pour le type « {} » : aucun défaut appliqué au type',
-                      'Template vierge non créé : {}',
-                      'Propriétés du template non complétées : {}'):
+        for line in ('File not available locally: no answer in {} s',
+                      'File without an object not fetched: {}',
+                      'Files without an object: {}/{}…',
+                      'Files without an object: {} imported, {} unavailable.',
+                      'Files without an object not listed: {}',
+                      'Page of the files without an object not created: {}',
+                      'List of the files without an object: {}',
+                      'Bookmarks module not installed in the destination space: {}',
+                      'URL of the bookmark not written: {}',
+                      'Types of the destination space not read: {}',
+                      'Type “{}” not created in Anytwo: {}',
+                      'Type “{}” refused by Anytwo: object created as a page',
+                      'Anytwo types: {} created, {} reused.',
+                      'Default template of type “{}” not applied: {}',
+                      'Competing templates for type “{}”: no default applied to the type',
+                      'Blank template not created: {}',
+                      'Properties of the template not completed: {}'):
             self.assertIn('"%s": [' % line, self.catalog)
 
     def test_a_one_line_docstring_of_these_modules_is_written_in_english(self):
@@ -977,7 +977,7 @@ class LiftedTitleTests(unittest.TestCase):
             self.assertEqual(len(doc['blocks']), 2)
 
     def test_the_placeholder_is_recognised_in_every_language_the_source_answers(self):
-        for placeholder in ('', '  ', '(Sans titre)', 'Sans titre', 'Untitled',
+        for placeholder in ('', '  ', '(Sans titre)', 'Untitled', 'Untitled',
                             '(Untitled)', 'Ohne Titel', '(Sem Título)'):
             self.assertTrue(untitled(placeholder), placeholder)
         for real in ('Note', 'Sans titre de propriete', '(Sans titre) 2'):

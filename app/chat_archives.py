@@ -27,19 +27,19 @@ def histories(source, sid):
                     raise APIError('Message de chat sans identifiant : '+item_name(row))
                 mid=message['id']
                 if mid in seen:
-                    if seen[mid]!=message:raise APIError('Historique modifié pendant la lecture : '+item_name(row))
+                    if seen[mid]!=message:raise APIError('History changed while reading: '+item_name(row))
                     continue
                 seen[mid]=message;batch.append(message)
             pages.append(batch)
             if not payload.get('has_more',bool(payload.get('next_before'))):break
             cursor=payload.get('next_before')
             if not isinstance(cursor,str) or not cursor or cursor in seen_cursors:
-                raise APIError('Pagination du chat incomplète : '+item_name(row))
+                raise APIError('Chat pagination incomplete: '+item_name(row))
             seen_cursors.add(cursor)
         else:raise APIError('Historique trop volumineux : '+item_name(row))
         messages=[m for batch in reversed(pages) for m in batch]
         if isinstance(expected,int) and expected!=len(messages):
-            raise APIError('Nombre de messages incohérent : '+item_name(row)+' ; relancez la lecture.')
+            raise APIError('Inconsistent message count: '+item_name(row)+' ; relancez la lecture.')
         result.append({'id':cid,'name':item_name(row),'messages':messages,'warnings':warnings})
     return result
 
@@ -72,21 +72,21 @@ def markdown(history, files, load_file, issues, rewrite=lambda text:text, object
             body.append(page_text('chat.reply',target=(label(original.get('author') or page_text('chat.unknown_author'))+' : '+label(original.get('text','')[:160]) if original else page_text('chat.reply_missing',id=label(reply)))))
         text=str(message.get('text') or '')
         cleaned=remove_unsupported_inline(text)
-        if cleaned!=text:issues.add('Mise en forme de chat non prise en charge : texte conservé sans balises')
+        if cleaned!=text:issues.add('Chat formatting not supported: text kept without tags')
         if cleaned:body.append(rewrite(cleaned))
         for attachment in message.get('attachments') or []:
             fid=attachment.get('id');kind=attachment.get('type');name=attachment.get('name') or page_text('chat.attachment')
             if not fid:
-                issues.add('Pièce jointe de chat sans identifiant');body.append(page_text('chat.attachment_unavailable',name=label(name)));continue
+                issues.add('Chat attachment without an identifier');body.append(page_text('chat.attachment_unavailable',name=label(name)));continue
             if kind=='link':
                 link=object_link(fid)
                 if link:body.append(link)
                 else:
-                    issues.add('Objet lié à un chat non importé')
+                    issues.add('Object linked to a chat not imported')
                     body.append(page_text('chat.object_missing',name=label(name),id=label(fid)))
                 continue
             if not files:
-                issues.add('Pièces jointes de chat non importées (option fichiers désactivée)');body.append(page_text('chat.attachment_missing',name=label(name)));continue
+                issues.add('Chat attachments not imported (files option disabled)');body.append(page_text('chat.attachment_missing',name=label(name)));continue
             try:
                 uri=load_file(fid,name,None);name=getattr(uri,'name',name)
                 body.append(image_markdown(uri,name) if kind=='image' else file_html(uri,name))

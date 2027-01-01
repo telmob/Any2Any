@@ -17,11 +17,11 @@ assert.equal(privacyTargets[0],resume);assert(!root.children.includes(resume));a
 assert.equal(log.open,false);assert(nodes.some(n=>n.textContent==='Objet source non lisible'));
 assert(nodes.some(n=>n.title?.includes('Collection « Books » > Page « Failed page »')));
 assert.equal(context.window.Any2AnyReport.items(report).filter(r=>r.category==='collection').length,1);
-nodes.find(n=>n.textContent==='Par incompatibilité').handlers.click();
+nodes.find(n=>n.textContent==='By incompatibility').handlers.click();
 assert(nodes.some(n=>n.textContent==='Missing color'));
 assert(!nodes.some(n=>n.textContent==='Old warning'),'Reused objects do not repeat old adaptations');
 const selector=nodes.find(n=>n.tag==='select');selector.value='collection';selector.handlers.change();
-nodes.find(n=>n.textContent==='Par objet').handlers.click();
+nodes.find(n=>n.textContent==='By object').handlers.click();
 const body=root.children[root.children.length-1],list=body.children[body.children.length-1];assert.equal(list.children.length,1);
 console.log('Report scenarios passed: immediate errors, typed provenance, collection merging, reused items and category filtering.');
 

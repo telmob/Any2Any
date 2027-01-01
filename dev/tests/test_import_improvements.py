@@ -181,7 +181,7 @@ class FidelityTests(unittest.TestCase):
             'text':'Ask <mention object_id="gone">Former name</mention>.'}]},
             {},'s',{'gone':'Current name'},False,None,issues)
         self.assertEqual(result,'Ask Former name.')
-        self.assertIn('Mention vers un objet non importé',issues)
+        self.assertIn('Mention of an object that was not imported',issues)
         result=render_blocks({'blocks':[{'type':'paragraph',
             'text':'See <mention object_id="x"></mention>.'}]},
             {'x':'new-x'},'s',{'x':'Known name'},False,None,set())

@@ -85,7 +85,7 @@ def youtube_canonical(value):
     except (ValueError,TypeError):return None
 
 
-def youtube_markdown(value,identity='',label='Vidéo YouTube'):
+def youtube_markdown(value,identity='',label='YouTube video'):
     canonical=youtube_canonical(value)
     if canonical is None:return None
     instance='any2any-'+hashlib.sha256((identity+'\0'+canonical).encode()).hexdigest()[:24]

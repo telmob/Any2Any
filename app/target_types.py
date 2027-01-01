@@ -71,7 +71,7 @@ GLYPH_TABLE = (
     ('video', 'video', 'videos', 'videoclip'),
     ('music', 'audio', 'music', 'musique', 'musica', 'musik', 'song', 'album'),
     ('image', 'image', 'images', 'imagem', 'imagen', 'bild', 'photo', 'foto', 'fotos'),
-    ('file', 'file', 'files', 'fichier', 'arquivo', 'arquivos', 'datei', 'archivo'),
+    ('file', 'file', 'files', 'file', 'arquivo', 'arquivos', 'datei', 'archivo'),
     ('utensils', 'recipe', 'recipes', 'recette', 'receita', 'receitas', 'rezept', 'meal', 'refeicao'),
     ('plane', 'travel', 'trip', 'voyage', 'viagem', 'viagens', 'viaje', 'reise', 'vacation', 'ferias'),
     ('map-pin', 'place', 'places', 'location', 'lieu', 'local', 'locais', 'lugar', 'ort'),
@@ -226,7 +226,7 @@ class TypeMirror:
         announced = target_contract.supports(self.api, 'types_create')
         if announced is False:
             self._state = 'absent'
-            self._detail = 'Le contrat local n’annonce pas la création de types'
+            self._detail = 'The local contract does not announce type creation'
             return self._state
         try:
             self.existing()
@@ -285,7 +285,7 @@ class TypeMirror:
         answer = target_write(self.api, f'/spaces/{_segment(self.sid)}/types', body)
         identifier = str(answer.get('typeId') or answer.get('id') or answer.get('type_id') or '')
         if not identifier:
-            raise APIError('Création du type : identifiant absent de la réponse.')
+            raise APIError('Type creation: ID missing from the response.')
         return {'id': identifier,
                 'xkey': str(answer.get('xKey') or answer.get('x_key') or xkey),
                 'name': name, 'created': True, 'glyph': glyph}
@@ -306,7 +306,7 @@ class TypeMirror:
                     last = exc
                     if exc.status not in (400, 409, 422):
                         raise
-        raise last if last else APIError('Création du type impossible.')
+        raise last if last else APIError('Type creation failed.')
 
     def adopt(self, choice, label):
         """La ligne du type de destination que l'écran a désigné, sinon None.
@@ -412,7 +412,7 @@ class TypeMirror:
             self.owners[key] = 'type:' + str(handle)
             return self.owners[key]
         self.owners[key] = None
-        self.warn('Colonnes portées par le type indisponibles : les propriétés restent sur la collection')
+        self.warn('Columns carried by the type unavailable: the properties stay on the collection')
         return None
 
     def report_rows(self):

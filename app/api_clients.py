@@ -103,9 +103,9 @@ def local_get(port: int, path: str, *, method='GET', body: dict | None = None,
             pass
         raise APIError(f'HTTP {exc.code} : {snippet}', exc.code) from exc
     except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as exc:
-        raise observe_io_error(APIError(f'Connexion impossible : {exc}', not_sent=connection_refused(exc)), port) from exc
+        raise observe_io_error(APIError(f'Connection failed: {exc}', not_sent=connection_refused(exc)), port) from exc
     except (UnicodeDecodeError, ValueError) as exc:
-        raise APIError('Réponse non JSON : adresse ou port incorrect.') from exc
+        raise APIError('Non-JSON response: incorrect address or port.') from exc
 
 
 def unwrap_list(payload: Any, *keys: str) -> list[dict]:
@@ -116,7 +116,7 @@ def unwrap_list(payload: Any, *keys: str) -> list[dict]:
             value = payload.get(key)
             if isinstance(value, list):
                 return [x for x in value if isinstance(x, dict)]
-    raise APIError('Structure de liste inattendue dans la réponse de l’API.')
+    raise APIError('Unexpected list structure in the API response.')
 
 
 def item_id(row):
@@ -213,10 +213,10 @@ def paginated(port, path, key, *, method='GET', body=None, max_pages=500):
             return rows
         ids = tuple(item_id(x) for x in batch)
         if ids == last:
-            raise APIError('Pagination bloquée : page répétée par l’API.')
+            raise APIError('Pagination stalled: API returned the same page again.')
         last = ids
         offset += len(batch)
-    raise APIError('Trop de pages : chargement incomplet, opération interrompue.')
+    raise APIError('Too many pages: incomplete loading, operation stopped.')
 
 
 @dataclass
@@ -229,17 +229,17 @@ class Anytype:
             data = local_get(self.port, '/v2/spaces',
                              headers={'Authorization': f'Bearer {self.key}'} if self.key else None)
             unwrap_list(data, 'spaces')
-            return {'state': 'ok' if self.key else 'needs_auth', 'detail': 'API connectée, accès autorisé.' if self.key else 'Clé API requise.'}
+            return {'state': 'ok' if self.key else 'needs_auth', 'detail': 'API connectée, accès autorisé.' if self.key else 'API key required.'}
         except APIError as e:
             if e.status == 401:
                 return {'state': 'needs_auth', 'detail': 'Anytype est ouvert mais demande une autorisation.'}
             if e.status == 403:
-                return {'state': 'needs_auth', 'detail': 'Accès refusé : vérifiez les autorisations Anytype.'}
+                return {'state': 'needs_auth', 'detail': 'Access denied: check Anytype permissions.'}
             return {'state': 'error', 'detail': str(e)}
 
     def request(self, path, *, method='GET', body=None, timeout=12):
         if not self.key:
-            raise APIError('Associez d’abord Anytype pour obtenir une clé API.')
+            raise APIError('Pair Anytype first to obtain an API key.')
         return local_get(self.port, f'/v2{path}', method=method, body=body,
                          headers={'Authorization': f'Bearer {self.key}'}, timeout=timeout)
 
@@ -506,9 +506,9 @@ def probe_anytwo(port: int) -> dict:
             if exc.status not in (404, 405):
                 raise
         if health is not None and (not isinstance(health, dict) or 'status' not in health):
-            raise APIError('Réponse /v1/health inattendue (ce port ne semble pas être Anytwo).')
+            raise APIError('Unexpected /v1/health response (this port does not appear to be Anytwo).')
         spaces = Anytwo(port).spaces()
-        return {'state': 'ok', 'detail': f'API connectée sur le port {port} · {len(spaces)} espace(s) visible(s).',
+        return {'state': 'ok', 'detail': f'API connected on port {port} · {len(spaces)} visible space(s).',
                 'port': port}
     except APIError as exc:
         return {'state': 'error', 'detail': f'Port {port} : {exc}'}
@@ -604,20 +604,20 @@ def local_binary(port, path, *, method='GET', data=None, content_type=None,
         with opener.open(req, timeout=timeout) as resp:
             length = resp.headers.get('Content-Length')
             if length and int(length) > max_bytes:
-                raise APIError(f'Fichier supérieur à {max_bytes//1024//1024} Mo (limite de sécurité).')
+                raise APIError(f'File exceeds {max_bytes//1024//1024} MB (safety limit).')
             content = resp.read(max_bytes + 1)
             if len(content) > max_bytes:
-                raise APIError(f'Fichier supérieur à {max_bytes//1024//1024} Mo (limite de sécurité).')
+                raise APIError(f'File exceeds {max_bytes//1024//1024} MB (safety limit).')
             return content, resp.headers.get('Content-Type', 'application/octet-stream')
     except urllib.error.HTTPError as exc:
-        raise APIError(f'HTTP {exc.code} pour le fichier : {exc.read(200).decode("utf8", "replace")}', exc.code) from exc
+        raise APIError(f'HTTP {exc.code} for file: {exc.read(200).decode("utf8", "replace")}', exc.code) from exc
     except (urllib.error.URLError, socket.timeout, TimeoutError, OSError) as exc:
         if timed_out(exc):
             # A loopback transfer does not time out because the network is
             # slow: the payload is simply not on this device.
             raise observe_io_error(FileUnavailable(
-                f'Fichier non disponible localement : aucune réponse en {timeout} s'), port) from exc
-        raise observe_io_error(APIError(f'Transfert de fichier impossible : {exc}', not_sent=connection_refused(exc)), port) from exc
+                f'File not available locally: no answer in {timeout} s'), port) from exc
+        raise observe_io_error(APIError(f'File upload failed: {exc}', not_sent=connection_refused(exc)), port) from exc
 
 
 def anytype_property_definitions(api: Anytype, space_id: str) -> dict:
@@ -675,14 +675,14 @@ def target_write(api: Anytwo, path, body, *, method='POST', timeout=25):
 def create_space(api: Anytwo, name):
     answer = target_write(api, '/spaces', {'name': name})
     sid = answer.get('id') or answer.get('spaceId')
-    if not sid: raise APIError('Création de l’espace : ID absent de la réponse.')
+    if not sid: raise APIError('Space creation: ID missing from the response.')
     return str(sid)
 
 
 def create_collection(api: Anytwo, sid, name, xkey):
     answer = target_write(api, f'/spaces/{_segment(sid)}/collections', {'name': name, 'xKey': xkey})
     cid = answer.get('collectionId')
-    if not cid: raise APIError('Création de la collection : ID absent de la réponse.')
+    if not cid: raise APIError('Collection creation: ID missing from the response.')
     return str(cid)
 
 
@@ -698,7 +698,7 @@ def create_object(api: Anytwo, sid, name, collections, emoji=None, icon_warnings
         answer = target_write(api, f'/spaces/{_segment(sid)}/objects', body)
         oid = answer.get('objectId')
         if not oid:
-            raise APIError('Création de l’objet : ID absent de la réponse.')
+            raise APIError('Object creation: ID missing from the response.')
         return str(oid)
 
     if emoji:
@@ -710,7 +710,7 @@ def create_object(api: Anytwo, sid, name, collections, emoji=None, icon_warnings
             if exc.status not in (400, 404, 422):
                 raise
             if icon_warnings is not None:
-                icon_warnings.append('Icône emoji non reconnue par l’API Anytwo ; non ajoutée au contenu')
+                icon_warnings.append('Emoji icon not recognized by the Anytwo API; not added to the content')
     try:
         return send(base)
     except APIError as exc:
@@ -741,7 +741,7 @@ def add_column(api: Anytwo, sid, cid, name, xkey, kind, fmt=None):
     kind, owner = owner_path(cid)
     data = target_write(api, f'/spaces/{_segment(sid)}/{kind}/{owner}/properties', payload)
     pid = data.get('propId')
-    if not pid: raise APIError('Création de la propriété : ID absent de la réponse.')
+    if not pid: raise APIError('Property creation: ID missing from the response.')
     return str(pid)
 
 
@@ -776,9 +776,9 @@ def attach_file(api: Anytwo, sid, oid, name, content, mime):
     try:
         reply = json.loads(data.decode('utf8'))
     except (UnicodeError, ValueError) as exc:
-        raise APIError('Réponse d’attachement de fichier non JSON.') from exc
+        raise APIError('File attachment response is not JSON.') from exc
     fid = reply.get('id') or reply.get('fileId')
-    if not fid: raise APIError('Fichier transféré mais identifiant Anytwo absent.')
+    if not fid: raise APIError('File uploaded but Anytwo identifier missing.')
     return str(fid)
 
 
@@ -803,5 +803,5 @@ def create_editor_block(api: Anytwo, sid: str, oid: str, kind: str, text: str,
     result = target_write(api, f'/spaces/{_segment(sid)}/objects/{_segment(oid)}/editor/editor_blocks/blocks', body)
     ids = result.get('recordIds') or []
     if not ids:
-        raise APIError('Création du bloc : aucun identifiant retourné.')
+        raise APIError('Block creation: no identifier returned.')
     return str(ids[0])

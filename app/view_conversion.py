@@ -24,7 +24,7 @@ def choice_options(options, key_factory):
         name = item['name']
         key = key_factory(name, name)
         if key in result:
-            raise ValueError('Options homonymes : identité ambiguë pour ' + name)
+            raise ValueError('Same-name options: ambiguous identity for ' + name)
         result[key] = {'name': name, 'pos': f'a{index:06d}'}
         if item.get('color'):
             result[key]['color'] = {'lime':'green','gray':'grey'}.get(item['color'],item['color'])
@@ -48,7 +48,7 @@ def enrich_descriptor(spec, form, issues=None):
     if issues is not None:
         for key in ('readonly', 'default_value', 'max_count'):
             if key in spec and not (key == 'max_count' and spec.get('format') == 'objects' and spec[key] == 1):
-                issues.add(f'Paramètre {key} de « {spec.get("name", "propriété")} » conservé en métadonnées, non appliqué')
+                issues.add(f'Setting {key} of “{spec.get("name", "property")}” kept in metadata, not applied')
     return form
 
 
@@ -59,7 +59,7 @@ def modify_records(api, sid, oid, dataset, rows):
                      'ops': [{'type': '$set', 'path': k, 'value': v}
                              for k, v in row.items() if k != 'id']} for row in rows]})
     if result.get('rejections'):
-        raise APIError('Écriture de vue partiellement refusée : ' + json.dumps(result['rejections'], ensure_ascii=False))
+        raise APIError('View write partially rejected: ' + json.dumps(result['rejections'], ensure_ascii=False))
     return result
 
 
@@ -94,13 +94,13 @@ class ViewConverter:
             return [('any.name', {'format': 'text'}, {})]
         found = self.bindings.get(str(name).casefold(), [])
         if not found:
-            raise UnsupportedView('Propriété non transposée : ' + str(name))
+            raise UnsupportedView('Property not mapped: ' + str(name))
         return found
 
     def value(self, value, spec, form):
         fmt = spec.get('format')
         if isinstance(value, str) and value.startswith('_filter_template_'):
-            raise UnsupportedView('Filtre dynamique dépendant du contexte Anytype')
+            raise UnsupportedView('Dynamic filter depending on the Anytype context')
         if fmt in ('select', 'multi_select'):
             options = form.get('options', {})
             keys = {v.get('name'): k for k, v in options.items()}
@@ -112,7 +112,7 @@ class ViewConverter:
         if fmt in ('objects', 'files'):
             def reference(v):
                 if v not in self.mapping or fmt == 'files':
-                    raise UnsupportedView('Référence de filtre non importée : ' + str(v))
+                    raise UnsupportedView('Filter reference not imported: ' + str(v))
                 return 'any://' + self.mapping[v]
             return [reference(v) for v in value] if isinstance(value, list) else reference(value)
         if fmt == 'date' and value is not None:
@@ -127,14 +127,14 @@ class ViewConverter:
 
     def predicate(self, node):
         if not isinstance(node, dict):
-            raise UnsupportedView('Filtre source mal formé')
+            raise UnsupportedView('Malformed source filter')
         if 'filters' in node:
             op = node.get('operator')
             if op not in ('and', 'or') or not isinstance(node['filters'], list):
                 raise UnsupportedView('Groupe de filtres inconnu')
             return combine('$' + op, [self.predicate(n) for n in node['filters']])
         if node.get('date_preset') or node.get('nested_property') or node.get('include_time'):
-            raise UnsupportedView('Date relative, heure ou sous-propriété de filtre non transposable exactement')
+            raise UnsupportedView('Relative date, time or filter sub-property cannot be mapped exactly')
         condition = node.get('condition')
         # Empty conditions and array equality differ between engines: refuse rather
         # than widen a view by silently dropping a predicate.
@@ -174,7 +174,7 @@ class ViewConverter:
                 value = self.value(node.get('value'), spec, form)
                 if spec.get('format') in ('select', 'multi_select', 'objects', 'files') and condition in ('equal', 'not_equal'):
                     if spec.get('format') != 'select' or isinstance(value, list) and len(value) != 1:
-                        raise UnsupportedView('Égalité de listes Anytype non garantie')
+                        raise UnsupportedView('Anytype list equality not guaranteed')
                     value = value[0] if isinstance(value, list) else value
                 if condition in ('in', 'not_in', 'all_in') and not isinstance(value, list):
                     raise UnsupportedView('Filtre de liste sans liste')
@@ -191,7 +191,7 @@ class ViewConverter:
 
     def query(self, block, host, members):
         if block.get('source'):
-            raise UnsupportedView('Source de requête historique non résolue')
+            raise UnsupportedView('Legacy query source not resolved')
         if block.get('is_collection') or host.get('type_internal_key') == 'collection' or host.get('type') == 'collection':
             source_ids = host.get('collection_items', members)
             if not isinstance(source_ids, list):
@@ -202,13 +202,13 @@ class ViewConverter:
             if host.get('kind') == 'object_type':
                 source = {'types': [host.get('internal_key')]}
             else:
-                raise UnsupportedView('Source de vue non déterminée')
+                raise UnsupportedView('View source not determined')
         parts = []
         for typ in source.get('types', []):
             key = str(typ).removeprefix('type-').removeprefix('ot-')
             cid = self.type_collections.get(key)
             if not cid:
-                raise UnsupportedView('Type source non importé : ' + str(typ))
+                raise UnsupportedView('Source type not imported: ' + str(typ))
             parts.append({'any.collections': cid})
         for prop in source.get('properties', []):
             parts.append(self.predicate({'property': prop, 'condition': 'exists'}))
@@ -218,19 +218,19 @@ class ViewConverter:
     def convert(self, view, source_filter):
         layout = {'table': 'table', 'grid': 'table', 'list': 'list', 'kanban': 'board', 'gallery': 'gallery'}.get(view.get('type', 'table'))
         if layout is None:
-            raise UnsupportedView('Disposition non vérifiée : ' + str(view.get('type')))
+            raise UnsupportedView('Layout not verified: ' + str(view.get('type')))
         predicates = [source_filter]
         predicates.extend(self.predicate(f) for f in view.get('filters', []) if not self.inactive_control(f))
         query = {'type': 'plain', 'filter': combine('$and', predicates)}
         sorts = []
         for item in view.get('sorts', []):
             if item.get('direction', 'asc') not in ('asc', 'desc') or any(item.get(k) for k in ('custom_order', 'empty_placement', 'no_collate')):
-                raise UnsupportedView('Tri personnalisé ou placement des valeurs vides non transposable')
+                raise UnsupportedView('Custom sorting or placement of empty values cannot be mapped')
             fields = self.fields(item.get('property'))
             if len(fields) != 1:
-                raise UnsupportedView('Tri sur une propriété répartie entre plusieurs collections')
+                raise UnsupportedView('Sort on a property spread across several collections')
             if item.get('include_time') and fields[0][2].get('type')!='datetime':
-                raise UnsupportedView('Tri avec heure sans propriété datetime cible')
+                raise UnsupportedView('Sort with time but no destination datetime property')
             sorts.append(('-' if item.get('direction') == 'desc' else '') + fields[0][0])
         if sorts:
             query['sort'] = sorts + ['id']
@@ -259,7 +259,7 @@ def collection_presentation(converter, view, scope, query, settings, issues):
         try:
             field='name' if name=='name' else ui_field(converter,name)[0]
         except UnsupportedView:
-            if not column.get('hidden'):issues.add('Colonne affichée non transposable : '+str(name))
+            if not column.get('hidden'):issues.add('Displayed column cannot be mapped: '+str(name))
             continue
         if field not in order:order.append(field)
         (hidden if column.get('hidden') else visible).append(field)
@@ -296,7 +296,7 @@ def create_saved_views(api, sid, host_id, block, source_host, members, converter
     source_filter = {"any.collections":host_id} if is_collection else converter.query(block, source_host, members)
     if block.get('is_collection') or source_host.get('type_internal_key')=='collection':
         omitted=[v for v in source_host.get('collection_items',members) if v not in converter.mapping]
-        if omitted:issues.add(f'Vue limitée au périmètre importé : {len(omitted)} membre(s) source non importé(s)')
+        if omitted:issues.add(f'View limited to the imported scope: {len(omitted)} source member(s) not imported')
     converted = []
     failed = []
     source_views=list(block.get('views') or [{}])
@@ -308,14 +308,14 @@ def create_saved_views(api, sid, host_id, block, source_host, members, converter
             layout, query, settings = converter.convert(view, source_filter)
             if table_key=='default':query,settings=collection_presentation(converter,view,host_id,query,settings,issues)
             view_key=('default' if index==0 else 'default.view-'+str(index)) if table_key=='default' else f'{table_key}-view-{index}'
-            converted.append({'id': view_key, 'name': view.get('name') or 'Vue Anytype',
+            converted.append({'id': view_key, 'name': view.get('name') or 'Anytype view',
                               'pos': f'a{index:06d}', 'dataview': table_key,
                               'layout': layout, 'query': query, 'layoutSettings': settings, **({'icon':view['icon']} if view.get('icon') else {})})
         except (UnsupportedView, TypeError, ValueError) as exc:
             failed.append(str(exc))
             if index==0:active_failed=str(exc)
     if table_key=='default' and active_failed:
-        raise UnsupportedView('Vue active non convertible : '+active_failed)
+        raise UnsupportedView('Active view cannot be converted: '+active_failed)
     if not converted:
         raise UnsupportedView('; '.join(failed))
     if root_id is None and table_key=='default':
@@ -327,14 +327,14 @@ def create_saved_views(api, sid, host_id, block, source_host, members, converter
             'type': 'dataview', 'initialProperties': {'dataview': {'host': host_id}}})
         root_id = root.get('objectId')
     if not root_id:
-        raise APIError('Objet de vues créé sans identifiant')
+        raise APIError('View object created without an identifier')
     modify_records(api, sid, root_id, 'dataviews', [{'id': table_key, 'name': block.get('name') or 'Anytype', 'pos': 'a'+table_key}])
     modify_records(api, sid, root_id, 'views', converted)
-    if table_key!='default':issues.add('Vues enregistrées rattachées à la page ; emplacement et rendu intégrés à vérifier dans Anytwo')
+    if table_key!='default':issues.add('Saved views attached to the page; embedded placement and rendering to check in Anytwo')
     elif any(c.get('width') for v in source_views for c in v.get('columns',[])):
-        issues.add('Largeurs de colonnes archivées : réglage local du client Anytwo')
+        issues.add('Column widths archived: local setting of the Anytwo client')
     if any(any(k in v for k in ('card_size', 'hide_icon', 'groups', 'object_orders', 'wrap_content', 'alternate_rows', 'cover_property', 'end_property', 'default_type_id', 'default_template_id')) for v in block.get('views', [])):
-        issues.add('Réglages visuels et ordre manuel des vues archivés, non appliqués au client Anytwo')
+        issues.add('Visual settings and manual view order archived, not applied to the Anytwo client')
     for message in failed:
         issues.add('Vue non convertie : ' + message)
     return root_id, failed

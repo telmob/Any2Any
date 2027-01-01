@@ -55,7 +55,7 @@ def create_template(api, sid, name, collections, emoji=None, type_key='page', is
             'type': str(handle or 'page'), 'collections': scopes,
             'initialProperties': properties})
         if not result.get('objectId'):
-            raise APIError('Création du template : identifiant cible absent.')
+            raise APIError('Template creation: destination identifier missing.')
         return str(result['objectId'])
 
     wanted = str(type_key or 'page')
@@ -74,11 +74,11 @@ def set_default_template(api, sid, cid, template_id, *, preserve_existing=False)
     collection = local_get(api.port, '/v1'+path)
     current = (collection.get('meta') or {}).get('defaultTemplate')
     if preserve_existing and current and current != template_id:
-        raise APIError('La collection cible conserve son template par défaut existant.')
+        raise APIError('The destination collection keeps its existing default template.')
     target_write(api, path, {'meta': {'defaultTemplate': template_id}}, method='PATCH')
     saved = local_get(api.port, '/v1'+path)
     if (saved.get('meta') or {}).get('defaultTemplate') != template_id:
-        raise APIError('Le template par défaut n’a pas pu être confirmé.')
+        raise APIError('The default template could not be confirmed.')
 
 
 def set_type_default_template(api, sid, type_handle, template_id):
@@ -88,14 +88,14 @@ def set_type_default_template(api, sid, type_handle, template_id):
     saved = local_get(api.port, '/v1' + path)
     record = saved.get('type') if isinstance(saved.get('type'), dict) else saved
     if (record.get('meta') or {}).get('defaultTemplate') != template_id:
-        raise APIError('Le template par défaut du type n’a pas pu être confirmé.')
+        raise APIError('The default template of the type could not be confirmed.')
 
 
 def set_space_icon(api,sid,name,content,mime):
     """Use the same index-object file URI as the native space icon picker."""
     space=local_get(api.port,f'/v1/spaces/{_segment(sid)}')
     oid=space.get('spaceIndexObjectId')
-    if not oid:raise APIError('Objet index de l’espace indisponible pour son icône.')
+    if not oid:raise APIError('The space index object is unavailable for its icon.')
     fid=attach_file(api,sid,oid,name,content,mime)
     target_write(api,f'/spaces/{_segment(sid)}',{'iconCid':f'any://f/{sid}/{fid}'},method='PATCH')
     return fid
@@ -141,7 +141,7 @@ def add_overview_widgets(api, sid, widgets):
                     for ds in part.get('datasets', []) if ds.get('key') == 'entries'
                     and ds.get('module') == 'records' and ds.get('collection')), None)
     if not dataset:
-        raise APIError('Overview indisponible : jeu de données des widgets introuvable')
+        raise APIError('Overview unavailable: widget dataset not found')
 
     def read_rows():
         rows = {}
@@ -152,7 +152,7 @@ def add_overview_widgets(api, sid, widgets):
             batch = unwrap_list(result)
             if not batch or any(row['id'] in rows for row in batch):
                 if result.get('hasNext') or batch:
-                    raise APIError('Pagination des widgets Overview incomplète')
+                    raise APIError('Overview widget pagination incomplete')
                 return rows
             rows.update((row['id'], row) for row in batch)
             if not result.get('hasNext') and len(batch) < 200:
@@ -183,12 +183,12 @@ def add_overview_widgets(api, sid, widgets):
     if records:
         result = target_write(api, space+'/modify', {'objectId': root, 'dataset': dataset, 'records': records})
         if result.get('rejections'):
-            raise APIError('Anytwo a refusé un ou plusieurs widgets Overview')
+            raise APIError('Anytwo rejected one or more Overview widgets')
         saved = read_rows()
         for widget_id, fields in expected.items():
             actual = saved.get(widget_id, {})
             if any(actual.get(key) != value for key, value in fields.items()):
-                raise APIError('Un widget ajouté à Overview n’a pas pu être confirmé')
+                raise APIError('A widget added to Overview could not be confirmed')
     return results
 def account_favorites_dataset(api):
     """Locate the favourites of the account, which no space owns.
@@ -203,18 +203,18 @@ def account_favorites_dataset(api):
     account = local_get(api.port, '/v1/account')
     tech = str(account.get('techSpaceId') or '')
     if not tech:
-        raise APIError('Espace technique du compte introuvable : favoris non repris.')
+        raise APIError('Technical space of the account not found: favourites not carried over.')
     space = f'/spaces/{_segment(tech)}'
     bundle = local_get(api.port, f'/v1{space}/bundles/{_segment("favorites/v1")}').get('bundle', {})
     root = bundle.get('rootId')
     if not root:
-        raise APIError('Favoris indisponibles : identifiant du module introuvable')
+        raise APIError('Favourites unavailable: module identifier not found')
     parts = local_get(api.port, f'/v1{space}/types/{_segment(root)}/parts').get('parts', [])
     dataset = next((ds['collection'] for part in parts if part.get('key') == 'entries'
                     for ds in part.get('datasets', []) if ds.get('key') == 'entries'
                     and ds.get('module') == 'records' and ds.get('collection')), None)
     if not dataset:
-        raise APIError('Favoris indisponibles : jeu de données introuvable')
+        raise APIError('Favourites unavailable: dataset not found')
     return space, root, dataset
 
 
@@ -248,8 +248,8 @@ def add_account_favorites(api, sid, favorites):
     """
     space, root, dataset = account_favorites_dataset(api)
     existing = read_dataset_records(api, space, root, dataset,
-                                    'Pagination des favoris incomplète',
-                                    'Trop de favoris : lecture interrompue')
+                                    'Incomplete pagination of the favourites',
+                                    'Too many favourites: reading stopped')
     position = max((row.get('pos') or '' for row in existing.values()), default='')
     records, expected, results = [], {}, []
     for favorite in favorites:
@@ -268,12 +268,12 @@ def add_account_favorites(api, sid, favorites):
     if records:
         result = target_write(api, space+'/modify', {'objectId': root, 'dataset': dataset, 'records': records})
         if result.get('rejections'):
-            raise APIError('Anytwo a refusé un ou plusieurs favoris')
+            raise APIError('Anytwo refused one or more favourites')
         saved = read_dataset_records(api, space, root, dataset,
-                                     'Pagination des favoris incomplète',
-                                     'Trop de favoris : lecture interrompue')
+                                     'Incomplete pagination of the favourites',
+                                     'Too many favourites: reading stopped')
         for entry_id, fields in expected.items():
             actual = saved.get(entry_id, {})
             if any(actual.get(key) != value for key, value in fields.items()):
-                raise APIError('Un favori ajouté n’a pas pu être confirmé')
+                raise APIError('An added favourite could not be confirmed')
     return results
