@@ -393,22 +393,23 @@ async function refreshCollections(){
   await refreshTypes();
 }
 async function refreshTypes(){
+  // Un espace de destination à créer n'a aucune liste à lire, et il naîtra
+  // pourtant avec les types du noyau : le serveur les donne sans espace.
   const value=$('destination-space').value,isNew=!value.startsWith('existing:');
+  const id=isNew?'':value.slice('existing:'.length);
   S.targetTypes=[];
-  if(!isNew){
-    const id=value.slice('existing:'.length);
-    try{
-      const resp=await request('/api/types?space_id='+encodeURIComponent(id));
-      if($('destination-space').value!==value)return;
-      S.targetTypes=resp.types||[];
-    }catch(e){toast('Impossible de lire les types Anytwo : '+e.message);}
-  }
+  try{
+    const resp=await request('/api/types?space_id='+encodeURIComponent(id));
+    if($('destination-space').value!==value)return;
+    S.targetTypes=resp.types||[];
+  }catch(e){toast('Impossible de lire les types Anytwo : '+e.message);}
   renderTypeDecisions();
 }
 function saveTypeDecisions(){
   for(const el of document.querySelectorAll('.type-decision')){
     S.typePrefs[el.dataset.key]={choice:el.querySelector('select').value,
-      name:el.querySelector('input').value};
+      name:el.querySelector('.type-map-name').value,
+      collection:!!el.querySelector('.type-map-collection input').checked};
   }
 }
 function decidedTypes(){
@@ -425,9 +426,9 @@ function renderTypeDecisions(){
   saveTypeDecisions();panel.replaceChildren();
   const types=decidedTypes();
   hidden('type-decision-settings',!types.length);
-  if(types.length&&!S.targetTypes.length&&!$('destination-space').value.startsWith('existing:')){
+  if(types.length&&!$('destination-space').value.startsWith('existing:')){
     const note=document.createElement('p');note.className='field-hint';
-    note.textContent='Espace de destination à créer : ses types existants ne peuvent pas être listés. Un type créé sous un nom que l’espace porte déjà est réutilisé au lieu d’être dupliqué.';
+    note.textContent='Espace de destination à créer : seuls les types du noyau Anytwo peuvent être proposés, puisque l’espace n’existe pas encore. Un type créé sous un nom que l’espace porte déjà est réutilisé au lieu d’être dupliqué.';
     panel.append(note);
   }
   for(const t of types){
@@ -439,23 +440,36 @@ function renderTypeDecisions(){
     const select=document.createElement('select');select.className='type-map-select';
     select.append(selectOption('same','Créer le type « '+t.name+' »'));
     select.append(selectOption('rename','Créer un type sous un autre nom…'));
-    S.targetTypes.forEach(x=>select.append(selectOption('existing:'+x.id,'Type Anytwo existant · '+x.name)));
+    // Les types du noyau portent la mention : ils sont proposés même quand
+    // l'espace de destination n'existe pas encore pour les lister.
+    S.targetTypes.forEach(x=>select.append(selectOption('existing:'+x.id,
+      x.builtin?'Type Anytwo · '+x.name+' (type du noyau)':'Type Anytwo existant · '+x.name)));
     select.append(selectOption('page','Aucun type : importer en page'));
     const saved=S.typePrefs[t.key];
     select.value=saved&&[...select.options].some(x=>x.value===saved.choice)?saved.choice:'same';
     const input=document.createElement('input');input.className='text-input type-map-name';input.maxLength=120;
     input.placeholder='Nom du nouveau type';input.value=saved?.name||t.name;
+    const twin=document.createElement('label');twin.className='check-row inline-option type-map-collection';
+    const box=document.createElement('input');box.type='checkbox';box.checked=!!saved?.collection;
+    const caption=document.createElement('span');twin.append(box,caption);
+    const chosenName=()=>{
+      if(select.value==='rename')return input.value.trim()||t.name;
+      const found=S.targetTypes.find(x=>'existing:'+x.id===select.value);
+      return found?found.name:t.name;
+    };
     const hint=document.createElement('p');hint.className='type-map-hint';
     const describe=()=>{
       hidden(input,select.value!=='rename');
+      hidden(twin,select.value==='page');
+      caption.textContent='Créer aussi la collection « '+chosenName()+' »';
       hint.textContent=select.value==='page'
         ?'Les objets de ce type naîtront en page, comme avant le miroir de types.'
         :select.value.startsWith('existing:')
         ?'Le type Anytwo choisi est réutilisé tel quel : ses colonnes ne changent pas, et les propriétés importées vont sur la collection du type.'
         :'Le type est créé dans Anytwo avec son glyphe et son template ; un template source est repris, sinon un template vierge portant le nom du type est créé.';
     };
-    select.addEventListener('change',describe);describe();
-    row.append(header,select,input,hint);panel.append(row);
+    select.addEventListener('change',describe);input.addEventListener('input',describe);describe();
+    row.append(header,select,input,twin,hint);panel.append(row);
   }
 }
 function saveTypeMappings(){
@@ -530,8 +544,11 @@ function plan(){
     const found=S.targetTypes.find(x=>'existing:'+x.id===choice);
     const decision={key:el.dataset.key,
       type_mode:['same','rename','page'].includes(choice)?choice:'existing',
-      type_name:el.querySelector('input').value.trim(),
-      type_id:found?.id||'',type_target_name:found?.name||''};
+      type_name:el.querySelector('.type-map-name').value.trim(),
+      type_id:found?.id||'',type_target_name:found?.name||'',
+      // La case de la ligne : une collection portant le nom du type, à côté
+      // du type lui-même. Le nom vient du type, jamais d'une saisie.
+      type_collection:!!el.querySelector('.type-map-collection input').checked};
     mappings.set(el.dataset.key,{...(mappings.get(el.dataset.key)||{}),...decision});
   }
   target.type_mappings=[...mappings.values()];
