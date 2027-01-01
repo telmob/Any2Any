@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const S = {
   config: {}, sourceSpaces: [], targetSpaces: [], inventory: null,
   sourceSpaceId: '', selection: {kind:null, collectionId:null, typeKeys:[], ids:[]}, expandedTypes: new Set(), settingsOpen:false, mappingPrefs:{},
-  mode: 'simple', importRunning:false, lastReport:null, targetCollections: [], loadingInventory:false, simulation:null,
+  mode: 'simple', importRunning:false, lastReport:null, targetCollections: [], targetTypes: [], typePrefs:{}, loadingInventory:false, simulation:null,
   challengeId:'', connecting:false, apiReady:false, checks:{anytwo:null, anytype:null}, inventoryTicket:0, refreshing:false,
 };
 const hidden = (el, yes) => { (typeof el==='string'?$(el):el).classList.toggle('hidden',!!yes); };
@@ -225,7 +225,7 @@ async function refreshData({afterImport=false}={}){
 function blankSelection(){return {kind:null,collectionId:null,typeKeys:[],ids:[]};}
 async function loadInventory(){
   const ticket=++S.inventoryTicket;
-  S.selection=blankSelection(); S.expandedTypes.clear(); S.mappingPrefs={}; S.inventory=null;
+  S.selection=blankSelection(); S.expandedTypes.clear(); S.mappingPrefs={}; S.typePrefs={}; S.inventory=null;
   renderSelection();renderTarget();
   if(!S.sourceSpaceId){label('inventory-notes','Aucun espace autorisé ou disponible.');return;}
   S.loadingInventory=true;hidden('inventory-progress',false);
@@ -345,6 +345,7 @@ function renderTarget({skipCollectionRefresh=false}={}){
   const requiredForObjects=S.selection.kind==='objects' && mappedTypes().length>0;
   hidden('collection-settings',!selected||!['collection','objects'].includes(S.selection.kind)||requiredForObjects);
   hidden('type-settings',!selected||!['types','objects'].includes(S.selection.kind)||!mappedTypes().length);
+  renderTypeDecisions();
   const hint=$('type-settings').querySelector('.field-hint');
   hint.textContent= S.selection.kind==='objects'
     ?'Les objets sélectionnés ayant des propriétés (ou un statut indéterminé) doivent rejoindre une collection de leur type. Les autres objets restent hors collection.'
@@ -389,6 +390,73 @@ async function refreshCollections(){
     }catch(e){toast('Impossible de lire les collections Anytwo : '+e.message);}
   }
   col.value='__create__';updateCollectionDestination();renderTypeMappings();
+  await refreshTypes();
+}
+async function refreshTypes(){
+  const value=$('destination-space').value,isNew=!value.startsWith('existing:');
+  S.targetTypes=[];
+  if(!isNew){
+    const id=value.slice('existing:'.length);
+    try{
+      const resp=await request('/api/types?space_id='+encodeURIComponent(id));
+      if($('destination-space').value!==value)return;
+      S.targetTypes=resp.types||[];
+    }catch(e){toast('Impossible de lire les types Anytwo : '+e.message);}
+  }
+  renderTypeDecisions();
+}
+function saveTypeDecisions(){
+  for(const el of document.querySelectorAll('.type-decision')){
+    S.typePrefs[el.dataset.key]={choice:el.querySelector('select').value,
+      name:el.querySelector('input').value};
+  }
+}
+function decidedTypes(){
+  const inv=S.inventory,s=S.selection;
+  if(!inv||!s.kind)return [];
+  if(s.kind==='space')return inv.types;
+  if(s.kind==='types')return chosenTypes();
+  const ids=new Set(s.kind==='objects'?s.ids:
+    (inv.collections.find(x=>x.id===s.collectionId)?.item_ids)||[]);
+  return inv.types.filter(t=>t.items.some(o=>ids.has(o.id)));
+}
+function renderTypeDecisions(){
+  const panel=$('type-decisions');if(!panel)return;
+  saveTypeDecisions();panel.replaceChildren();
+  const types=decidedTypes();
+  hidden('type-decision-settings',!types.length);
+  if(types.length&&!S.targetTypes.length&&!$('destination-space').value.startsWith('existing:')){
+    const note=document.createElement('p');note.className='field-hint';
+    note.textContent='Espace de destination à créer : ses types existants ne peuvent pas être listés. Un type créé sous un nom que l’espace porte déjà est réutilisé au lieu d’être dupliqué.';
+    panel.append(note);
+  }
+  for(const t of types){
+    const row=document.createElement('div');row.className='type-decision';row.dataset.key=t.key;
+    const header=document.createElement('div');header.className='type-map-head';
+    const title=document.createElement('strong');title.textContent=t.name;
+    const count=document.createElement('small');count.textContent=t.count+' objet(s)';
+    header.append(title,count);
+    const select=document.createElement('select');select.className='type-map-select';
+    select.append(selectOption('same','Créer le type « '+t.name+' »'));
+    select.append(selectOption('rename','Créer un type sous un autre nom…'));
+    S.targetTypes.forEach(x=>select.append(selectOption('existing:'+x.id,'Type Anytwo existant · '+x.name)));
+    select.append(selectOption('page','Aucun type : importer en page'));
+    const saved=S.typePrefs[t.key];
+    select.value=saved&&[...select.options].some(x=>x.value===saved.choice)?saved.choice:'same';
+    const input=document.createElement('input');input.className='text-input type-map-name';input.maxLength=120;
+    input.placeholder='Nom du nouveau type';input.value=saved?.name||t.name;
+    const hint=document.createElement('p');hint.className='type-map-hint';
+    const describe=()=>{
+      hidden(input,select.value!=='rename');
+      hint.textContent=select.value==='page'
+        ?'Les objets de ce type naîtront en page, comme avant le miroir de types.'
+        :select.value.startsWith('existing:')
+        ?'Le type Anytwo choisi est réutilisé tel quel : ses colonnes ne changent pas, et les propriétés importées vont sur la collection du type.'
+        :'Le type est créé dans Anytwo avec son glyphe et son template ; un template source est repris, sinon un template vierge portant le nom du type est créé.';
+    };
+    select.addEventListener('change',describe);describe();
+    row.append(header,select,input,hint);panel.append(row);
+  }
 }
 function saveTypeMappings(){
   if(!['types','objects'].includes(S.selection.kind))return;
@@ -446,14 +514,27 @@ function plan(){
     target.collection_mode=row?'existing':'create';target.collection_id=row?.id||null;
     target.collection_name=row?.name||$('custom-collection').value.trim();
   }
+  const mappings=new Map();
   if(['types','objects'].includes(S.selection.kind)){
-    target.type_mappings=[...document.querySelectorAll('.type-map')].map(el=>{
+    for(const el of document.querySelectorAll('.type-map')){
       const choice=el.querySelector('select').value;
       const found=S.targetCollections.find(x=>'existing:'+x.id===choice);
-      return {key:el.dataset.key,collection_mode:choice==='none'?'none':found?'existing':'create',
-        collection_id:found?.id||null,collection_name:found?.name||el.querySelector('input').value.trim()};
-    });
+      mappings.set(el.dataset.key,{key:el.dataset.key,collection_mode:choice==='none'?'none':found?'existing':'create',
+        collection_id:found?.id||null,collection_name:found?.name||el.querySelector('input').value.trim()});
+    }
   }
+  // Ce que devient chaque type de la source : le même type, un type au nom
+  // choisi, un type que l'espace avait déjà, ou pas de type du tout.
+  for(const el of document.querySelectorAll('.type-decision')){
+    const choice=el.querySelector('select').value;
+    const found=S.targetTypes.find(x=>'existing:'+x.id===choice);
+    const decision={key:el.dataset.key,
+      type_mode:['same','rename','page'].includes(choice)?choice:'existing',
+      type_name:el.querySelector('input').value.trim(),
+      type_id:found?.id||'',type_target_name:found?.name||''};
+    mappings.set(el.dataset.key,{...(mappings.get(el.dataset.key)||{}),...decision});
+  }
+  target.type_mappings=[...mappings.values()];
   return {mode:S.mode,source_space:src,selection:{kind:S.selection.kind,collection_id:S.selection.collectionId,
     type_keys:S.selection.typeKeys,ids:S.selection.ids},target,
     language:(window.Any2AnyI18n?.getLanguage?.()||'fr'),
@@ -541,6 +622,7 @@ async function startImport(){
   if(!p.target.space_name)return toast('Définissez un espace de destination.');
   if(p.target.collection_mode==='create'&&!p.target.collection_name)return toast('Indiquez le nom de la collection.');
   if(p.target.type_mappings.some(t=>t.collection_mode==='create'&&!t.collection_name))return toast('Indiquez le nom de chaque collection.');
+  if(p.target.type_mappings.some(t=>t.type_mode==='rename'&&!t.type_name))return toast('Indiquez le nom de chaque nouveau type.');
   const confirmText=window.Any2AnyI18n?Any2AnyI18n.t('Importer dans Anytwo ?\n\nDes espaces, collections, propriétés et objets vont être créés ou complétés. Aucun retour arrière automatique.\n\nIl est conseillé de commencer par un espace de test.'):'';
   if(!window.confirm(window.Any2AnyI18n?.t(confirmText||'Importer dans Anytwo ?')||(confirmText||'Importer dans Anytwo ?')))return;
   if($('technical-log'))$('technical-log').open=true;
@@ -592,6 +674,7 @@ async function simulate(){
   if(!p.target.space_name)return toast('Indiquez le nom de l’espace de destination.');
   if(p.target.collection_mode==='create'&&!p.target.collection_name)return toast('Indiquez le nom de la nouvelle collection.');
   if(p.target.type_mappings.some(t=>t.collection_mode==='create'&&!t.collection_name))return toast('Indiquez un nom pour chaque nouvelle collection.');
+  if(p.target.type_mappings.some(t=>t.type_mode==='rename'&&!t.type_name))return toast('Indiquez un nom pour chaque nouveau type.');
   hidden('log-overlay',false);hidden('import-report',true);if($('report-resume'))hidden('report-resume',true);hidden('export-report',true);$('log-lines').replaceChildren();label('log-eyebrow','SIMULATION');label('log-title','Vérification de l’import');label('log-status','Lecture des données, simulation en cours…');
   $('test-btn').disabled=true;
   let abort=new AbortController();S.simulation=abort;
@@ -724,7 +807,7 @@ function bindEvents(){
   $('refresh-data').addEventListener('click',()=>refreshData());
   $('all-space').addEventListener('change',selectAllSpace);
   $('search-types').addEventListener('input',renderSelection);
-  $('destination-space').addEventListener('change',()=>{S.mappingPrefs={};updateSpaceDestination();});
+  $('destination-space').addEventListener('change',()=>{S.mappingPrefs={};S.typePrefs={};updateSpaceDestination();});
   $('destination-collection').addEventListener('change',updateCollectionDestination);
   $('import-into-collection').addEventListener('change',updateCollectionDestination);
   $('mode-help').addEventListener('click',()=>hidden('help-pop',!$('help-pop').classList.contains('hidden')));
