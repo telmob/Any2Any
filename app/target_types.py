@@ -9,6 +9,12 @@ permet, le réutilise quand il existe déjà, et se déclare indisponible
 sinon — l'import continue alors exactement comme avant. Il ne décide
 d'aucune organisation : il recopie le vocabulaire de la source, quel que
 soit l'Anytype importé et dans quelque langue qu'il soit rédigé.
+
+La correspondance elle-même n'est pas devinée. Anytype donne la même mise
+en page à des types différents — Objectif et Tâche sont tous deux
+« action » — et seul l'utilisateur sait si sa Tâche est la Task d'Anytwo,
+un type neuf du même nom, ou un type neuf sous un autre nom. L'écran
+décide type par type, ce module applique.
 """
 from __future__ import annotations
 
@@ -126,6 +132,35 @@ UNMIRRORED_TYPES = {'template', 'objecttype', 'object_type', 'relation', 'relati
                     'spaceview', 'missingobject', 'bundledrelation', 'bundledtype'}
 
 
+# Ce que l'écran peut décider d'un type source. « same » recrée le type sous
+# le nom de la source, « rename » sous le nom saisi, « existing » adopte un
+# type déjà présent dans l'espace de destination, « page » renonce au type.
+TYPE_MODES = ('same', 'rename', 'existing', 'page')
+
+
+def decisions_from(mappings) -> dict:
+    """Les décisions de l'écran, indexées par clé de type source.
+
+    Deux types Anytype peuvent partager une mise en page — Objectif et Tâche
+    sont tous deux « action » — et restent deux types distincts. Le choix
+    appartient donc à l'utilisateur, type par type, et ce module ne fait que
+    l'appliquer ; une clé absente garde le comportement d'avant.
+    """
+    table = {}
+    for row in mappings or []:
+        if not isinstance(row, dict):
+            continue
+        key = str(row.get('key') or '')
+        if not key:
+            continue
+        mode = str(row.get('type_mode') or 'same').strip() or 'same'
+        table[key] = {'mode': mode if mode in TYPE_MODES else 'same',
+                      'name': str(row.get('type_name') or '').strip(),
+                      'target_id': str(row.get('type_id') or '').strip(),
+                      'target_name': str(row.get('type_target_name') or '').strip()}
+    return table
+
+
 def normalize_word(value) -> str:
     text = unicodedata.normalize('NFKD', str(value or '')).encode('ascii', 'ignore').decode().lower()
     return re.sub(r'[^a-z0-9]+', '', text)
@@ -158,17 +193,24 @@ def mirrored(key, layout='') -> bool:
 class TypeMirror:
     """The destination types, created once and reused afterwards."""
 
-    def __init__(self, api, sid, *, create_once=None, warn=None, enabled=True):
+    def __init__(self, api, sid, *, create_once=None, warn=None, enabled=True,
+                 decisions=None):
         self.api = api
         self.sid = sid
         self.enabled = bool(enabled)
         self.create_once = create_once or (lambda kind, key, operation: operation())
         self.warn = warn or (lambda message: None)
+        self.decisions = dict(decisions or {})
         self.rows = {}          # clé de type source -> ligne de destination
         self.owners = {}        # clé de type source -> propriétaire de propriétés
         self._existing = None
         self._state = None
         self._detail = ''
+
+    def decision(self, key) -> dict:
+        """Ce que l'écran a décidé pour ce type source, sinon rien."""
+        value = self.decisions.get(str(key or ''))
+        return value if isinstance(value, dict) else {}
 
     # --- disponibilité ---------------------------------------------------
     def state(self) -> str:
@@ -210,6 +252,8 @@ class TypeMirror:
                          'hidden': bool(row.get('hidden'))}
                 if not identifier and not xkey:
                     continue
+                if identifier:
+                    index['id:' + identifier.casefold()] = entry
                 if xkey:
                     index['xkey:' + xkey.casefold()] = entry
                 if name:
@@ -260,18 +304,56 @@ class TypeMirror:
                         raise
         raise last if last else APIError('Création du type impossible.')
 
+    def adopt(self, choice, label):
+        """La ligne du type de destination que l'écran a désigné, sinon None.
+
+        L'identifiant d'abord : c'est lui que la liste a montré. Le xKey et le
+        nom ne servent qu'au cas où l'espace a changé entre l'écran et
+        l'import — un type renommé reste le même type.
+        """
+        index = self.existing()
+        for handle in ('id:' + str(choice.get('target_id') or '').casefold(),
+                       'xkey:' + str(choice.get('target_id') or '').casefold(),
+                       'name:' + str(choice.get('target_name') or '').casefold(),
+                       'name:' + str(label or '').casefold()):
+            if handle.split(':', 1)[1]:
+                found = index.get(handle)
+                if found and found.get('id'):
+                    return found
+        return None
+
     def ensure(self, key, name='', *, layout='', emoji=''):
-        """The destination type for a source type key, or None."""
+        """The destination type for a source type key, or None.
+
+        The screen decides, type by type: recreate the source type, recreate
+        it under another name, adopt a type the destination already has, or
+        no type at all. Anytype gives Goal and Task the same layout and keeps
+        them apart as types, so nothing here may collapse two source types
+        into one by itself.
+        """
         key = str(key or '')
         if key in self.rows:
             return self.rows[key]
+        choice = self.decision(key)
+        if choice.get('mode') == 'page':
+            return None
         if self.state() != 'ok' or not mirrored(key, layout):
             return None
         label = str(name or key).strip() or key
-        found = (self.existing().get('xkey:' + xkey_slug(label).casefold())
-                 or self.existing().get('name:' + label.casefold()))
+        if choice.get('mode') == 'rename' and choice.get('name'):
+            label = str(choice['name']).strip()
+        found = None
+        if choice.get('mode') == 'existing':
+            found = self.adopt(choice, choice.get('target_name') or label)
+            if not found:
+                self.warn('Type Anytwo choisi introuvable pour « ' + label
+                          + ' » : le type de la source est recréé')
+        if found is None:
+            found = (self.existing().get('xkey:' + xkey_slug(label).casefold())
+                     or self.existing().get('name:' + label.casefold()))
         if found and found.get('id'):
-            row = {**found, 'created': False, 'source_key': key, 'emoji': emoji}
+            row = {**found, 'created': False, 'source_key': key, 'emoji': emoji,
+                   'adopted': choice.get('mode') == 'existing'}
         else:
             glyph = glyph_for(key, label, layout)
             try:
@@ -279,8 +361,10 @@ class TypeMirror:
             except (APIError, TypeError, ValueError, KeyError) as exc:
                 self.warn('Type « ' + label + ' » non créé dans Anytwo : ' + str(exc))
                 return None
-            row = {**created, 'source_key': key, 'emoji': emoji}
+            row = {**created, 'source_key': key, 'emoji': emoji, 'adopted': False}
             self.existing()['xkey:' + row['xkey'].casefold()] = row
+        row['mode'] = choice.get('mode') or 'same'
+        row['source_name'] = str(name or key)
         self.rows[key] = row
         return row
 
@@ -298,6 +382,15 @@ class TypeMirror:
             return self.owners[key]
         row = self.rows.get(key)
         if not row:
+            return None
+        if row.get('adopted'):
+            # Un type que l'espace avait déjà appartient à l'espace, pas à
+            # l'import : ses colonnes restent intactes et les propriétés de la
+            # source vont sur la collection du type.
+            self.owners[key] = None
+            self.warn('Type Anytwo réutilisé « ' + str(row.get('name') or key)
+                      + ' » : ses colonnes restent inchangées, les propriétés importées '
+                        'vont sur la collection du type')
             return None
         for handle in (row.get('id'), row.get('xkey')):
             if not handle:
@@ -317,5 +410,7 @@ class TypeMirror:
     def report_rows(self):
         return [{'source_key': key, 'target_id': row.get('id'), 'xkey': row.get('xkey'),
                  'name': row.get('name'), 'created': bool(row.get('created')),
-                 'glyph': row.get('glyph'), 'source_emoji': row.get('emoji') or ''}
+                 'glyph': row.get('glyph'), 'source_emoji': row.get('emoji') or '',
+                 'mode': row.get('mode') or 'same', 'adopted': bool(row.get('adopted')),
+                 'source_name': row.get('source_name') or ''}
                 for key, row in sorted(self.rows.items())]
