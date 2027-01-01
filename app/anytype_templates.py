@@ -30,6 +30,13 @@ def mirrored_type(engine, key, name=''):
     return value if isinstance(value, str) and value else 'page'
 
 
+def mirrored_row(engine, key):
+    """Ligne du type de destination : son nom choisi, et s'il préexistait."""
+    resolve = getattr(engine, 'mirror_row', None)
+    value = resolve(key) if callable(resolve) else {}
+    return value if isinstance(value, dict) else {}
+
+
 def mirrored_handle(engine, key):
     """Handle of the destination type, empty when no type was created."""
     resolve = getattr(engine, 'mirror_handle', None)
@@ -196,8 +203,16 @@ class Templates:
                 if cid: scopes[cid] = True
         minted = []
         for key, scopes in sorted(wanted.items()):
-            name = str(engine.type_names.get(key) or key)
+            row = mirrored_row(engine, key)
+            # Le nom du template est celui du type tel qu'il naît dans Anytwo :
+            # l'écran a pu le renommer, et un template au nom de la source
+            # mentirait sur le bouton de création.
+            name = str(row.get('name') or engine.type_names.get(key) or key)
             type_key = mirrored_type(engine, key, name)
+            # Un type que l'espace avait déjà garde ses propres templates : on
+            # n'en ajoute un que là où une collection en réclame un.
+            if row.get('adopted') and not scopes:
+                continue
             # Sans collection ni type miroir, un template vierge n'aurait aucun
             # bouton de création derrière lequel apparaître.
             if not scopes and type_key == 'page': continue
