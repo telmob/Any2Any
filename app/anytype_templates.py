@@ -130,8 +130,9 @@ class Templates:
             key = row['template_for']
             # The template is named after its type; the engine renames it to
             # the type as it is born in Anytwo once the mirror has run.
-            name = str(engine.type_names.get(key) or (doc.get('properties') or {}).get('name')
-                       or row.get('name') or key)
+            names = getattr(engine, 'type_names', None)
+            known = names.get(key) if isinstance(names, dict) else None
+            name = str(known or (doc.get('properties') or {}).get('name') or row.get('name') or key)
             entries[oid] = {'id':oid, 'name':name, 'type':key}
             engine.names[oid] = name
             reasons.setdefault(oid, ['Template du type source « '+key+' »'])
@@ -150,10 +151,15 @@ class Templates:
         that pointed at a dropped template now point at the kept one.
         """
         engine = self.engine
-        target = (getattr(engine, 'plan', None) or {}).get('target') or {}
-        decisions = decisions_from(target.get('type_mappings'))
+        plan = getattr(engine, 'plan', None)
+        target = plan.get('target') if isinstance(plan, dict) else None
+        mappings = target.get('type_mappings') if isinstance(target, dict) else None
+        decisions = decisions_from(mappings if isinstance(mappings, list) else [])
+        inv = getattr(engine, 'inv', None)
         defaults = {}
-        for typ in (getattr(engine, 'inv', None) or {}).get('types', []) or []:
+        for typ in (inv.get('types', []) if isinstance(inv, dict) else []) or []:
+            if not isinstance(typ, dict):
+                continue
             for field in ('default_template_id', 'defaultTemplateId', 'default_template'):
                 if typ.get(field):
                     defaults[str(typ.get('key'))] = str(typ[field])
@@ -166,9 +172,10 @@ class Templates:
             mode = (decisions.get(key) or {}).get('mode') or 'same'
             keep = None
             if mode not in ('existing', 'page'):
+                labels = engine.names if isinstance(getattr(engine, 'names', None), dict) else {}
                 ranked = sorted(oids, key=lambda oid: (
                     oid != defaults.get(key), not self.rows[oid].get('default'),
-                    str(engine.names.get(oid) or self.rows[oid].get('name') or '').casefold(), oid))
+                    str(labels.get(oid) or self.rows[oid].get('name') or '').casefold(), str(oid)))
                 keep = ranked[0]
                 self.rows[keep]['default'] = True
             for oid in oids:

@@ -3,7 +3,8 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
-from api_clients import Anytype, Anytwo, APIError, is_one_to_one_space, with_builtin_types
+from api_clients import (Anytype, Anytwo, APIError, destination_rows, ensure_apps,
+                         is_one_to_one_space, with_builtin_types)
 
 class API(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
@@ -52,60 +53,62 @@ class APIClientsTests(unittest.TestCase):
         self.assertEqual([x['name'] for x in client.spaces()],['Archives','Destination'])
         self.assertEqual([x['name'] for x in client.collections('d1')],['Livres'])
 
-    def test_destination_types_carry_the_core_ones(self):
+    def test_destination_types_carry_profile_and_the_mini_apps(self):
         rows=Anytwo(self.port).types('d1')
         names=[x['name'] for x in rows]
-        # Le type que l'espace a listé, et les types du noyau que l'écran doit
-        # pouvoir proposer même là où rien n'a encore été créé.
+        # The space's own type, Profile, and the mini app rows the import sets up.
         self.assertIn('Livre',names)
-        self.assertEqual({'Task','Bookmark','Profile'}-set(names),set())
-        # Note is not a core type: a space has it only when something created it.
-        self.assertNotIn('Note',names)
-        # A built-in system row such as "Any" is never a destination.
-        self.assertNotIn('Any',names)
-        # Ni les objets système, ni les types cachés.
-        self.assertNotIn('Page',names)
-        self.assertNotIn('Caché',names)
-        # Une poignée connue sert d'identifiant : le miroir la résout par xKey.
-        self.assertEqual([x['id'] for x in rows if x.get('builtin') and x['name']=='Task'],['task'])
+        self.assertIn('Profile',names)
+        for label in ('Tasks','Projects','Bookmarks','Contacts','People','Organisations'):
+            self.assertIn(label,names)
+        # Task and Bookmark come through their apps only, never twice.
+        self.assertEqual([x['value'] for x in rows if x['key']=='task'],['app:tasks'])
+        self.assertEqual([x['value'] for x in rows if x['key']=='bookmark'],['app:bookmarks'])
+        # Note is not a core type; system rows and hidden types are never offered.
+        for absent in ('Note','Any','Page','Caché'):
+            self.assertNotIn(absent,names)
+
+    def test_a_space_to_be_created_gets_the_same_app_rows(self):
+        rows=destination_rows([])
+        apps=[x for x in rows if x.get('app')]
+        self.assertEqual([x['name'] for x in apps],
+                         ['Tasks','Projects','Bookmarks','Contacts','People','Organisations'])
+        # Without a space, an app collection is known by its xKey only.
+        self.assertEqual({x['collection_xkey'] for x in apps if x.get('collection_xkey')},
+                         {'project','contact','person','organization'})
+        self.assertEqual({x['collection_id'] for x in apps if x.get('collection_xkey')},{''})
 
     def test_a_space_that_already_names_its_task_type_is_not_doubled(self):
         rows=with_builtin_types([{'id':'t-task','key':'task','name':'Tarefa'}])
         self.assertEqual([x['name'] for x in rows if x['key']=='task'],['Tarefa'])
         self.assertEqual(len([x for x in rows if x.get('builtin')]),2)
 
-    def test_the_contacts_app_is_offered_as_a_destination(self):
-        # The app's root is a hidden type row with no xKey: it is not a type.
-        # A contact is a Profile filed under the app's collections.
+    def test_app_rows_take_the_ids_and_names_the_space_has(self):
         rows=Anytwo(self.port).types('d5')
-        self.assertNotIn('Contacts',[x['name'] for x in rows])
-        contacts=[x for x in rows if x.get('app')=='contacts']
-        self.assertEqual([x['name'] for x in contacts],
-                         ['Contatos','Pessoas','Organizações'])
-        self.assertEqual({x['id'] for x in contacts},{'t-prof'})
-        self.assertEqual({x['type_name'] for x in contacts},{'Perfil'})
-        self.assertEqual([x['collection_id'] for x in contacts],['k1','k2','k3'])
-        self.assertEqual(len({x['value'] for x in contacts}),3)
+        contacts={x['value']:x for x in rows if x.get('app')=='contacts'}
+        self.assertEqual(contacts['app:contacts']['collection_id'],'k1')
+        self.assertEqual(contacts['app:people']['collection_name'],'Pessoas')
+        self.assertEqual(contacts['app:organisations']['collection_id'],'k3')
+        self.assertEqual({x['id'] for x in contacts.values()},{'t-prof'})
+        self.assertEqual({x['type_name'] for x in contacts.values()},{'Perfil'})
 
-    def test_no_contacts_rows_without_the_app(self):
-        self.assertEqual([x for x in Anytwo(self.port).types('d1') if x.get('app')],[])
+    def test_no_note_is_left_under_the_list(self):
+        self.assertEqual(Anytwo(self.port).types_with_notes('d1')[1],[])
 
-    def test_a_missing_contacts_app_is_explained(self):
-        rows,notes=Anytwo(self.port).types_with_notes('d1')
-        self.assertEqual([x for x in rows if x.get('app')],[])
-        self.assertEqual(len(notes),1)
-        self.assertIn('Contacts',notes[0])
-        self.assertEqual(Anytwo(self.port).types_with_notes('d5')[1],[])
-
-    def test_contacts_app_without_a_listed_profile_and_a_real_note_type(self):
-        rows=Anytwo(self.port).types('d6')
-        names=[x['name'] for x in rows]
-        # The space's own Note type is offered; Profile comes in as a core type.
-        self.assertIn('Nota',names)
-        self.assertIn('Profile',names)
-        contacts=[x for x in rows if x.get('app')=='contacts']
-        self.assertEqual([x['name'] for x in contacts],['Contact','Organisations'])
-        self.assertEqual({x['id'] for x in contacts},{'profile'})
-        self.assertEqual([x['value'] for x in contacts],['contacts:contact','contacts:organization'])
+    def test_the_mini_apps_are_set_up_once(self):
+        calls=[]
+        import api_clients
+        original=api_clients.target_write
+        api_clients.target_write=lambda api,path,body,**kw:calls.append((path,body)) or {}
+        try:
+            installed,notes=ensure_apps(Anytwo(self.port),'d5')
+        finally:
+            api_clients.target_write=original
+        # d5 already has contact, person and organization: only Tasks and
+        # Bookmarks are set up, and the Contacts app is not asked again.
+        self.assertEqual(installed,['tasks','bookmarks'])
+        self.assertEqual([path for path,_ in calls],['/catalog/tasks/setup','/catalog/bookmarks/setup'])
+        self.assertEqual(calls[0][1],{'spaceId':'d5'})
+        self.assertEqual(notes,[])
 
 if __name__=='__main__':unittest.main()

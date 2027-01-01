@@ -198,13 +198,14 @@ class TypeWiringTests(unittest.TestCase):
         self.assertEqual(handles['create_template'].call_args.args[2], 'Tarefa')
         self.assertEqual(engine.results['tpl']['name'], 'Tarefa')
 
-    def test_a_second_template_of_one_type_stays_distinguishable(self):
+    def test_the_template_carries_the_name_of_its_type_only(self):
         engine = Engine.__new__(Engine)
         engine.plan = {'target': {'type_mappings': [
             {'key': 'task', 'type_mode': 'rename', 'type_name': 'Tarefa'}]}}
         engine.template_labels, engine.type_names, engine.types = {}, {'task': 'Tâches'}, None
+        # One template per type: its name is the type's, never the source's.
         self.assertEqual(engine.template_label('task', 'Violet'), 'Tarefa')
-        self.assertEqual(engine.template_label('task', 'Bleu'), 'Tarefa · Bleu')
+        self.assertEqual(engine.template_label('task', 'Template Anytype'), 'Tarefa')
 
     def test_the_box_on_a_type_row_also_creates_its_collection(self):
         report, engine, handles = run_import(target_extra={'type_mappings': [

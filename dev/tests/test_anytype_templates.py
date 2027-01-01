@@ -51,6 +51,33 @@ class TemplateImportTests(unittest.TestCase):
         self.assertEqual(set(entries), {'tpl'})
         self.assertEqual(templates.scopes('tpl', entries), ['destination'])
 
+    def test_one_template_per_type_the_default_one(self):
+        engine = Mock()
+        engine.inv = {'types':[{'key':'task', 'default_template_id':'t2'}, {'key':'goal'}]}
+        engine.plan = {'target':{'type_mappings':[{'key':'goal', 'type_mode':'existing',
+                                                   'type_id':'task'}]}}
+        engine.sid = 'src'
+        engine.names = {}
+        engine.type_names = {'task':'Tarefa'}
+        engine.source.templates.return_value = [
+            {'id':'t1', 'template_for':'task'}, {'id':'t2', 'template_for':'task'},
+            {'id':'g1', 'template_for':'goal'}]
+        documents = {'t1':{'type':'template', 'template_for':'task', 'properties':{'name':'Template Anytype'}},
+                     't2':{'type':'template', 'template_for':'task', 'properties':{'name':'Other'}},
+                     'g1':{'type':'template', 'template_for':'goal', 'properties':{'name':'Goal'}}}
+        engine.source_views.document.side_effect = documents.__getitem__
+        engine.memberships = {}
+        templates = Templates(engine)
+        entries = {'a':{'id':'a', 'type':'task'}, 'b':{'id':'b', 'type':'goal'}}
+        templates.discover(entries, {}, {}, [])
+        # Task keeps its source default only, under the name of the type;
+        # Goal is adopted into an existing type and gets no template.
+        self.assertEqual(set(templates.rows), {'t2'})
+        self.assertEqual(entries['t2']['name'], 'Tarefa')
+        self.assertNotIn('t1', entries)
+        self.assertNotIn('g1', entries)
+        self.assertEqual(templates.dropped, {'t1':'t2', 'g1':None})
+
     def test_shared_template_values_remap_options_for_each_collection(self):
         engine = Mock()
         engine.mapping = {'tpl':'target-template'}
