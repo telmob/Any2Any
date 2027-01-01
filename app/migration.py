@@ -1965,7 +1965,7 @@ class Engine(ResumeSupport):
         if getattr(self, 'destination_version', ()) < (0, 4, 1):
             return
         from inline_views import instance_id
-        from notion_native import envelope
+        from native_blocks import envelope
         owners = self.memberships.get(source_id, set())
         system = {'creator':('author','Created by'), 'createdby':('author','Created by'),
                   'createddate':('createdAt','Creation date'), 'creationdate':('createdAt','Creation date'),
@@ -2649,7 +2649,7 @@ class Engine(ResumeSupport):
             if plan.get('clean_template_hints', True):
                 doc['blocks']=clean_template_hints(doc.get('blocks') or [],issues)
             if self.destination_version >= (0, 4, 1):
-                from notion_native import native_toc
+                from native_blocks import native_toc
                 doc['blocks']=promote_nested_tocs(doc.get('blocks') or [],issues)
                 for index, block in enumerate(doc.get('blocks') or []):
                     if isinstance(block, dict) and block.get('type') in ('table_of_contents','tableOfContents'):
