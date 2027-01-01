@@ -31,6 +31,8 @@ class Target(BaseHTTPRequestHandler):
     objects = {}
     calls = []
     refuse_xkeys = set()
+    # xKey -> id of a type that already holds it, revealed only by the 409.
+    conflict_xkeys = {}
     refuse_glyph = False
     reject_types = set()
     # Le serveur ne résout un type personnalisé que par son identifiant :
@@ -80,6 +82,12 @@ class Target(BaseHTTPRequestHandler):
             xkey = str(body.get('xKey') or '')
             if xkey in Target.refuse_xkeys:
                 return self._send(400, {'message': 'xKey already used'})
+            if xkey in Target.conflict_xkeys:
+                holder = Target.conflict_xkeys[xkey]
+                Target.types[holder] = {'id': holder, 'xKey': xkey, 'name': body.get('name')}
+                return self._send(409, {'code': 'type.xkey_conflict',
+                                        'message': 'xKey already in use by another type in this space',
+                                        'details': {'existingTypeId': holder, 'xKey': xkey}})
             if Target.refuse_glyph and body.get('iconCid'):
                 return self._send(422, {'message': 'icon glyph unknown'})
             if body.get('icon'):
@@ -135,6 +143,7 @@ class TypeMirrorTests(unittest.TestCase):
     def setUp(self):
         Target.types, Target.columns, Target.objects, Target.calls = {}, {}, {}, []
         Target.refuse_xkeys, Target.reject_types = set(), set()
+        Target.conflict_xkeys = {}
         Target.refuse_glyph = False
         Target.serve_contract = True
         Target.owner_handles = 'id'
@@ -195,6 +204,18 @@ class TypeMirrorTests(unittest.TestCase):
         row = TypeMirror(self.api, 'd1').ensure('note', 'Note')
         self.assertTrue(row['xkey'].startswith('note_'))
         self.assertNotEqual(row['xkey'], 'note')
+
+    def test_an_xkey_conflict_reuses_the_type_that_holds_it(self):
+        # "area" belongs to the Tasks app collection; the hashed xKey was
+        # created by an earlier attempt whose answer was lost.
+        hashed = xkey_slug('Área', 'type:area')
+        Target.conflict_xkeys = {hashed: 't-old'}
+        warnings = []
+        row = TypeMirror(self.api, 'd1', warn=warnings.append).ensure('area', 'Área')
+        self.assertEqual((row['id'], row['created']), ('t-old', False))
+        self.assertFalse([call for call in Target.calls
+                          if call[0] == 'POST' and call[2].get('xKey') == 'area'])
+        self.assertTrue(any('reused' in message for message in warnings))
 
     def test_reserved_handle_is_never_proposed_bare(self):
         row = TypeMirror(self.api, 'd1').ensure('task', 'Task')
