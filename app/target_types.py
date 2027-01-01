@@ -347,8 +347,10 @@ class TypeMirror:
         if choice.get('mode') == 'rename' and choice.get('name'):
             label = str(choice['name']).strip()
         found = None
+        adopted = False
         if choice.get('mode') == 'existing':
             found = self.adopt(choice, choice.get('target_name') or label)
+            adopted = found is not None
             if not found:
                 self.warn('Type Anytwo choisi introuvable pour « ' + label
                           + ' » : le type de la source est recréé')
@@ -356,8 +358,10 @@ class TypeMirror:
             found = (self.existing().get('xkey:' + xkey_slug(label).casefold())
                      or self.existing().get('name:' + label.casefold()))
         if found and found.get('id'):
+            # « Adopté » ne vaut que pour le type que l'écran a désigné : un
+            # homonyme retrouvé par son nom reste une réutilisation ordinaire.
             row = {**found, 'created': False, 'source_key': key, 'emoji': emoji,
-                   'adopted': choice.get('mode') == 'existing'}
+                   'adopted': adopted}
         else:
             glyph = glyph_for(key, label, layout)
             try:
