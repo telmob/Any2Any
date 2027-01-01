@@ -5,6 +5,54 @@
   const STORAGE_KEY='any2any.language';
   const LEGACY_STORAGE_KEY='type2two.language';
   const messages={
+  "CORRESPONDANCE DES TYPES": [
+    "TYPE MAPPING",
+    "TYPZUORDNUNG"
+  ],
+  "Chaque type de la source devient ce que vous décidez : le même type dans Anytwo, un type sous un autre nom, un type que l’espace possède déjà, ou aucun type. Anytype donne la même mise en page à des types différents — Objectif et Tâche sont tous deux « action » — et seul vous savez lequel est lequel.": [
+    "Each source type becomes what you decide: the same type in Anytwo, a type under another name, a type the space already has, or no type at all. Anytype gives different types the same layout — Goal and Task are both “action” — and only you know which is which.",
+    "Jeder Quelltyp wird, was Sie entscheiden: derselbe Typ in Anytwo, ein Typ unter anderem Namen, ein Typ, den der Space bereits hat, oder gar kein Typ. Anytype gibt verschiedenen Typen dasselbe Layout — Ziel und Aufgabe sind beide „action“ — und nur Sie wissen, welcher welcher ist."
+  ],
+  "Créer un type sous un autre nom…": [
+    "Create a type under another name…",
+    "Typ unter anderem Namen erstellen…"
+  ],
+  "Aucun type : importer en page": [
+    "No type: import as a page",
+    "Kein Typ: als Seite importieren"
+  ],
+  "Nom du nouveau type": [
+    "Name of the new type",
+    "Name des neuen Typs"
+  ],
+  "Les objets de ce type naîtront en page, comme avant le miroir de types.": [
+    "The objects of this type will be born as pages, as before the type mirror.",
+    "Die Objekte dieses Typs entstehen als Seiten, wie vor dem Typspiegel."
+  ],
+  "Le type Anytwo choisi est réutilisé tel quel : ses colonnes ne changent pas, et les propriétés importées vont sur la collection du type.": [
+    "The chosen Anytwo type is reused as it is: its columns do not change, and the imported properties go to the collection of the type.",
+    "Der gewählte Anytwo-Typ wird unverändert wiederverwendet: Seine Spalten ändern sich nicht, und die importierten Eigenschaften landen in der Sammlung des Typs."
+  ],
+  "Le type est créé dans Anytwo avec son glyphe et son template ; un template source est repris, sinon un template vierge portant le nom du type est créé.": [
+    "The type is created in Anytwo with its glyph and its template; a source template is reproduced, otherwise a blank template carrying the name of the type is created.",
+    "Der Typ wird in Anytwo mit seinem Glyph und seiner Vorlage erstellt; eine Quellvorlage wird übernommen, sonst wird eine leere Vorlage mit dem Namen des Typs erstellt."
+  ],
+  "Espace de destination à créer : ses types existants ne peuvent pas être listés. Un type créé sous un nom que l’espace porte déjà est réutilisé au lieu d’être dupliqué.": [
+    "Destination space still to be created: its existing types cannot be listed. A type created under a name the space already carries is reused instead of duplicated.",
+    "Zielspace muss noch erstellt werden: Seine vorhandenen Typen können nicht aufgelistet werden. Ein Typ, der unter einem bereits vorhandenen Namen erstellt wird, wird wiederverwendet statt dupliziert."
+  ],
+  "Indiquez le nom de chaque nouveau type.": [
+    "Give the name of each new type.",
+    "Geben Sie den Namen jedes neuen Typs an."
+  ],
+  "Indiquez un nom pour chaque nouveau type.": [
+    "Give a name for each new type.",
+    "Geben Sie für jeden neuen Typ einen Namen an."
+  ],
+  "FIDÉLITÉ : chaque type suit le choix fait à l’écran — type recréé sous son nom, type créé sous un autre nom, type Anytwo existant, ou aucun type.": [
+    "FIDELITY: each type follows the choice made on the screen — type recreated under its name, type created under another name, existing Anytwo type, or no type.",
+    "TREUE: Jeder Typ folgt der Wahl auf dem Bildschirm — Typ unter seinem Namen neu erstellt, Typ unter anderem Namen erstellt, vorhandener Anytwo-Typ oder kein Typ."
+  ],
   "Reprendre les favoris": [
     "Carry the favourites over",
     "Favoriten übernehmen"
@@ -413,6 +461,8 @@
     'Lecture des données, simulation en cours…':['Reading data, simulation in progress…','Daten werden gelesen, Simulation läuft …'],
   };
   const params=[
+    [/^Créer le type « (.*) »$/,(v,l)=>l==='en'?`Create the type “${v}”`:`Typ „${v}“ erstellen`],
+    [/^Type Anytwo existant · (.*)$/,(v,l)=>l==='en'?`Existing Anytwo type · ${v}`:`Vorhandener Anytwo-Typ · ${v}`],
     [/^Créer l’espace « (.*) »$/,(v,l)=>l==='en'?`Create space “${v}”`:`Bereich „${v}“ erstellen`],
     [/^Espace existant · (.*)$/,(v,l)=>l==='en'?`Existing space · ${v}`:`Vorhandener Bereich · ${v}`],
     [/^Collection existante · (.*)$/,(v,l)=>l==='en'?`Existing collection · ${v}`:`Vorhandene Sammlung · ${v}`],
@@ -2896,6 +2946,18 @@
   // Le type comme propriétaire des colonnes, et son repli.
   Object.assign(templates, {
     "Colonnes portées par le type indisponibles : {}": ["Columns carried by the type unavailable: {}", "Vom Typ getragene Spalten nicht verfügbar: {}"]
+  });
+  // La correspondance des types, décidée type par type à l'écran.
+  Object.assign(templates, {
+    "Type Anytwo choisi introuvable pour « {} » : le type de la source est recréé": ["Anytwo type chosen for “{}” not found: the source type is recreated instead", "Gewählter Anytwo-Typ für „{}“ nicht gefunden: Der Quelltyp wird stattdessen neu erstellt"],
+    "Type Anytwo réutilisé « {} » : ses colonnes restent inchangées, les propriétés importées vont sur la collection du type": ["Anytwo type “{}” reused: its columns stay unchanged, the imported properties go to the collection of the type", "Anytwo-Typ „{}“ wiederverwendet: Seine Spalten bleiben unverändert, die importierten Eigenschaften landen in der Sammlung des Typs"],
+    "TYPE « {} » → aucun type Anytwo : les objets naissent en page ({} objet(s)).": ["TYPE “{}” → no Anytwo type: the objects are born as pages ({} object(s)).", "TYP „{}“ → kein Anytwo-Typ: Die Objekte entstehen als Seiten ({} Objekt(e))."],
+    "TYPE « {} » → type Anytwo existant « {} » ({} objet(s)) ; ses colonnes restent inchangées.": ["TYPE “{}” → existing Anytwo type “{}” ({} object(s)); its columns stay unchanged.", "TYP „{}“ → vorhandener Anytwo-Typ „{}“ ({} Objekt(e)); seine Spalten bleiben unverändert."],
+    "TYPE « {} » → type Anytwo « {} », créé s’il n’existe pas, avec son template ({} objet(s)).": ["TYPE “{}” → Anytwo type “{}”, created if it does not exist, with its template ({} object(s)).", "TYP „{}“ → Anytwo-Typ „{}“, erstellt falls noch nicht vorhanden, mit seiner Vorlage ({} Objekt(e))."],
+    "Destination de type inconnue pour « {} ».": ["Unknown type destination for “{}”.", "Unbekanntes Typziel für „{}“."],
+    "Donnez un nom au nouveau type de « {} ».": ["Give a name to the new type of “{}”.", "Geben Sie dem neuen Typ von „{}“ einen Namen."],
+    "Choisissez le type Anytwo de « {} ».": ["Choose the Anytwo type for “{}”.", "Wählen Sie den Anytwo-Typ für „{}“."],
+    "Impossible de lire les types Anytwo : {}": ["Cannot read the Anytwo types: {}", "Anytwo-Typen können nicht gelesen werden: {}"]
   });
   const templateRules=Object.entries(templates).map(([fr,pair])=>({
     rx:new RegExp('^'+fr.split('{}').map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('([\\s\\S]*?)')+'$'),
