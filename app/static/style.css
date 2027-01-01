@@ -39,12 +39,12 @@
 .eye-btn:hover,.eye-btn.active{color:#735de1;background:#f0edff;border-color:#dbd3ff}
 .item-row.disabled .eye-btn{opacity:1}
 .type-mappings{display:flex;flex-direction:column;gap:10px;margin-top:12px;max-height:340px;overflow:auto}
-.type-map{padding:12px;border-radius:10px;border:1px solid #e8e9f3;background:#fcfcff;display:flex;flex-direction:column;gap:9px}
+.type-map,.type-decision{padding:12px;border-radius:10px;border:1px solid #e8e9f3;background:#fcfcff;display:flex;flex-direction:column;gap:9px}
 .type-map-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .type-map-head strong{font-size:12px;font-weight:700}
 .type-map-head small{color:#959eb0;font-size:10px}
-.type-map select{border:1px solid #dce1ec;border-radius:8px;padding:9px;width:100%;background:white;font-size:11px;font-family:inherit;color:#40455c;outline:none;min-height:37px}
-.type-map input{min-height:36px;padding:8px 10px}
+.type-map select,.type-decision select{border:1px solid #dce1ec;border-radius:8px;padding:9px;width:100%;background:white;font-size:11px;font-family:inherit;color:#40455c;outline:none;min-height:37px}
+.type-map input,.type-decision input{min-height:36px;padding:8px 10px}
 @media (max-width:550px){.gear-btn{width:32px;height:32px;font-size:18px}.type-mappings{max-height:none}}
 
 /* v0.4 — Compatibility warning and details */
