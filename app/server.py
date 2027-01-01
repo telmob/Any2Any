@@ -374,8 +374,8 @@ class Handler(BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 sid = qs.get('space_id', [''])[0]
                 if STATE['demo']:
-                    types = [{'id':'target-task','key':'task','name':'Tâche'},
-                             {'id':'target-bookmark','key':'bookmark','name':'Favori'},
+                    types = [{'id':'target-task','key':'task','name':'Task'},
+                             {'id':'target-bookmark','key':'bookmark','name':'Bookmark'},
                              {'id':'target-profile','key':'profile','name':'Contact'}]
                 elif not sid:
                     types = []

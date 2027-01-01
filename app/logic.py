@@ -112,13 +112,21 @@ TYPE_DESTINATION_MODES = ('same', 'rename', 'existing', 'page')
 
 
 def type_decisions(target):
-    """Le choix de destination de chaque type source, indexé par clé."""
+    """La destination choisie pour chaque type de la source, par clé.
+
+    L'écran envoie une ligne par type ; une ligne absente garde le
+    comportement d'avant, le type recréé sous le nom de la source.
+    """
     return {str(row.get('key')): row for row in (target.get('type_mappings') or [])
             if isinstance(row, dict) and row.get('key')}
 
 
 def check_type_decision(row, label):
-    """Vérifie le choix fait pour un type, avant la moindre écriture."""
+    """Le choix fait pour un type, vérifié avant la moindre écriture.
+
+    Un nom manquant ou un type de destination disparu arrête l'essai à
+    blanc, là où rien n'est encore créé.
+    """
     mode = str(row.get('type_mode') or 'same').strip() or 'same'
     if mode not in TYPE_DESTINATION_MODES:
         raise APIError(f'Destination de type inconnue pour « {label} ».')

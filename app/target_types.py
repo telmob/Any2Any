@@ -208,7 +208,11 @@ class TypeMirror:
         self._detail = ''
 
     def decision(self, key) -> dict:
-        """Ce que l'écran a décidé pour ce type source, sinon rien."""
+        """Le choix fait par l'interface pour ce type source, sinon rien.
+
+        Une clé absente vaut « same » : un import lancé par un écran plus
+        ancien se comporte exactement comme avant.
+        """
         value = self.decisions.get(str(key or ''))
         return value if isinstance(value, dict) else {}
 

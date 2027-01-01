@@ -31,7 +31,7 @@ def mirrored_type(engine, key, name=''):
 
 
 def mirrored_row(engine, key):
-    """Ligne du type de destination : son nom choisi, et s'il préexistait."""
+    """Row of the destination type: the name chosen, and whether it pre-existed."""
     resolve = getattr(engine, 'mirror_row', None)
     value = resolve(key) if callable(resolve) else {}
     return value if isinstance(value, dict) else {}
