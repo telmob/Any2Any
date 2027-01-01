@@ -222,8 +222,11 @@ def build_inventory(api, space_id, progress=None, include_hidden=False):
 
 
 def summary_inventory(inventory):
+    # Les identifiants des membres voyagent avec la collection : l'écran doit
+    # savoir quels types une collection contient pour n'afficher que ceux-là.
     return {'collections': [{**{k: col[k] for k in ('id', 'name', 'type')},
-                              'count': len(inventory['members'].get(col['id'], []))}
+                              'count': len(inventory['members'].get(col['id'], [])),
+                              'item_ids': [obj['id'] for obj in inventory['members'].get(col['id'], [])]}
                              for col in inventory['collections']],
             'types': [{'id': t['id'], 'key': t['key'], 'name': t['name'],
                        'generic': t['generic'], 'property_state': t.get('property_state', 'unknown'),
