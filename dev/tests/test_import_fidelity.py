@@ -862,3 +862,30 @@ class FidelityTranslationTests(unittest.TestCase):
                 if '\n' in text:
                     continue
                 self.assertFalse(set(text) & set('éèêëàâîïôùûçœÉÀ'), name + ': ' + text)
+
+
+class WindowsLauncherTests(unittest.TestCase):
+    """A plain checkout of this branch has to start and be testable on Windows."""
+
+    def setUp(self):
+        self.root = Path(__file__).resolve().parents[2]
+
+    def test_every_application_module_travels_in_the_source_archive(self):
+        # The type mirror added two modules the distribution allowlist never
+        # learned: a packaged copy would start and crash on the first import.
+        from tools.build_release import APP_FILES
+        modules = sorted(path.name for path in (self.root / 'app').glob('*.py'))
+        self.assertEqual([name for name in modules if name not in APP_FILES], [])
+
+    def test_the_windows_launcher_checks_the_python_it_found(self):
+        script = (self.root / 'demarrer.bat').read_text(encoding='utf-8')
+        self.assertIn('--profile unified', script)
+        self.assertIn('sys.version_info >= (3, 10)', script)
+        for label in (':nopython', ':oldpython'):
+            self.assertIn(label, script)
+        # A .bat is read in the active code page: its messages stay accent-free.
+        self.assertTrue(script.isascii())
+
+    def test_the_windows_test_launcher_runs_the_whole_suite(self):
+        script = (self.root / 'dev/tools/development/tester.bat').read_text(encoding='utf-8')
+        self.assertIn('dev\\run_tests.py', script)

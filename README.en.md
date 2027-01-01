@@ -35,7 +35,7 @@
 2. Open Anytwo and, for an Anytype import, Anytype.
 3. Start the application for your system:
    - **Windows standalone**: double-click **`Any2Any.exe`** at the top level of the archive.
-   - **Windows source**: double-click **`demarrer.bat`**.
+   - **Windows source**: double-click **`demarrer.bat`**. The script looks for Python, checks that it is version 3.10 or newer, and keeps the window open with what to do when it finds no usable one.
    - **macOS**: double-click **`Any2Any.command`**. If macOS blocks it, right-click the file, choose **Open**, then confirm. The terminal prints the local address.
    - **Linux or a terminal**: `./Any2Any.command` or `python3 app/server.py --profile unified`.
 4. The browser opens `http://127.0.0.1:8766`. If it does not, open that address yourself; it is also printed in the terminal.

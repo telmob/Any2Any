@@ -37,7 +37,7 @@ Une **interface web locale** permet de choisir la source au démarrage, de véri
 2. Ouvrez Anytwo et, si vous importez depuis Anytype, son client.
 3. Lancez l’application selon votre système :
    - **Windows autonome** : double-cliquez sur **`Any2Any.exe`**, directement à la racine de l’archive.
-   - **Windows source** : double-cliquez sur **`demarrer.bat`**.
+   - **Windows source** : double-cliquez sur **`demarrer.bat`**. Le script cherche Python, vérifie qu’il est en version 3.10 ou plus récente, et laisse la fenêtre ouverte avec la marche à suivre s’il ne trouve pas de version utilisable.
    - **macOS** : double-cliquez sur **`Any2Any.command`**. Si macOS bloque l’ouverture, cliquez avec le bouton droit sur le fichier, choisissez **Ouvrir**, puis confirmez. Le terminal affiche l’adresse locale.
    - **Linux ou terminal** : `./Any2Any.command` ou `python3 app/server.py --profile unified`.
 4. Le navigateur s’ouvre sur `http://127.0.0.1:8766`. Si ce n’est pas le cas, ouvrez cette adresse à la main ; elle est aussi affichée dans le terminal.
