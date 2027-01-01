@@ -21,7 +21,7 @@ from source_views import SourceViews, source_value, MISSING, is_recent_widget_do
 from inline_views import instance_id, inline_markdown, inline_records, property_names
 from anytype_templates import Templates, is_template
 from anytype_resume import ResumeSupport, fingerprint
-from target_types import TypeMirror
+from target_types import TypeMirror, decisions_from
 import html
 import json
 import mimetypes
@@ -2163,7 +2163,8 @@ class Engine(ResumeSupport):
         # Le miroir de types est interrogé avant la première création : chaque
         # objet doit naître avec son type, pas en page filiée à une collection.
         self.types=TypeMirror(self.target,self.dest_sid,create_once=self.create_once,
-                              warn=self.type_warnings.add,enabled=plan.get('mirror_types',True))
+                              warn=self.type_warnings.add,enabled=plan.get('mirror_types',True),
+                              decisions=decisions_from(target.get('type_mappings')))
         mirror_state=self.mirror_state()
         if mirror_state=='absent':
             yield self.emit('message',message='! Types non reproduits dans Anytwo : '
