@@ -378,6 +378,14 @@ class Anytype:
         return self.request(f'/spaces/{sid}/objects/{oid}?ids=full')
 
 
+# Poignées que le client ne propose jamais derrière un bouton de création :
+# elles décrivent l'espace, pas son contenu.
+SYSTEM_TARGET_TYPES = {'template', 'dataview', 'objecttype', 'object_type', 'relation',
+                       'relationoption', 'space', 'spaceview', 'spaceindex', 'miniapp',
+                       'bin', 'chat', 'chatderived', 'participant', 'date', 'dashboard',
+                       'collection', 'type', 'file', 'image', 'video', 'audio', 'pdf'}
+
+
 @dataclass
 class Anytwo:
     port: int
@@ -390,6 +398,25 @@ class Anytwo:
                            and not any(x.get(k) is True for k in ('deleted','isDeleted','is_deleted','isRemoved','is_removed'))
                            and not item_name(x).strip().startswith('_')
                            and item_name(x).strip().casefold() != 'bao'])
+
+    def types(self, space_id):
+        """Les types que cet espace propose déjà, pour y faire atterrir un type source.
+
+        Ce sont les types que le client montre derrière son bouton de
+        création : ni les objets système, ni les types cachés. La liste sert
+        à l'écran de correspondance, où l'utilisateur dit si sa « Tarefa »
+        devient la Task d'Anytwo ou un type neuf.
+        """
+        sid = urllib.parse.quote(space_id, safe='')
+        rows = unwrap_list(local_get(self.port, f'/v1/spaces/{sid}/types', timeout=8), 'types')
+        result = []
+        for x in rows:
+            identifier = str(item_id(x) or '')
+            xkey = str(x.get('xKey') or x.get('x_key') or x.get('key') or '')
+            if not identifier or x.get('hidden') or xkey.lower() in SYSTEM_TARGET_TYPES:
+                continue
+            result.append({'id': identifier, 'key': xkey, 'name': item_name(x) or xkey})
+        return sort_named(result)
 
     def collections(self, space_id):
         sid = urllib.parse.quote(space_id, safe='')
