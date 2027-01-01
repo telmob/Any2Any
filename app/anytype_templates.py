@@ -4,6 +4,7 @@ from copy import deepcopy
 from anytwo_backend import (APIError, add_membership, list_columns, set_column_value,
                             set_default_template, set_type_default_template)
 from source_views import source_value, MISSING
+from target_types import decisions_from
 
 
 def is_template(doc):
@@ -63,6 +64,7 @@ class Templates:
         self.mirrored = set()
         self.seeded = []
         self.minted = []
+        self.dropped = {}
 
     def write_value(self, *args):
         writer=getattr(type(self.engine),'resume_write_property',None)
@@ -122,16 +124,67 @@ class Templates:
                 continue
             self.rows[oid] = {**row, 'template_for':key}
             docs[oid] = doc
+        self.keep_one_per_type(entries, reasons)
         for oid, row in self.rows.items():
             doc = docs[oid]
             key = row['template_for']
-            name = str((doc.get('properties') or {}).get('name') or row.get('name') or 'Template Anytype')
+            # The template is named after its type; the engine renames it to
+            # the type as it is born in Anytwo once the mirror has run.
+            name = str(engine.type_names.get(key) or (doc.get('properties') or {}).get('name')
+                       or row.get('name') or key)
             entries[oid] = {'id':oid, 'name':name, 'type':key}
             engine.names[oid] = name
             reasons.setdefault(oid, ['Template du type source « '+key+' »'])
         missing = required - self.rows.keys()
         if missing:
             self.warnings.add('Templates referenced by a view but unavailable: '+str(len(missing)))
+
+    def keep_one_per_type(self, entries, reasons):
+        """One template per type, and only for a type the import creates.
+
+        Anytype lets a type carry several templates ("Template Anytype",
+        variants…). Anytwo gets one: the source type's default template,
+        otherwise the first by name, reproduced under the name of the type.
+        A type adopted from the destination (Task, Bookmark, Profile…) keeps
+        its own template, and a type imported as pages gets none. The views
+        that pointed at a dropped template now point at the kept one.
+        """
+        engine = self.engine
+        target = (getattr(engine, 'plan', None) or {}).get('target') or {}
+        decisions = decisions_from(target.get('type_mappings'))
+        defaults = {}
+        for typ in (getattr(engine, 'inv', None) or {}).get('types', []) or []:
+            for field in ('default_template_id', 'defaultTemplateId', 'default_template'):
+                if typ.get(field):
+                    defaults[str(typ.get('key'))] = str(typ[field])
+                    break
+        by_type = {}
+        for oid, row in self.rows.items():
+            by_type.setdefault(row['template_for'], []).append(oid)
+        dropped = {}
+        for key, oids in by_type.items():
+            mode = (decisions.get(key) or {}).get('mode') or 'same'
+            keep = None
+            if mode not in ('existing', 'page'):
+                ranked = sorted(oids, key=lambda oid: (
+                    oid != defaults.get(key), not self.rows[oid].get('default'),
+                    str(engine.names.get(oid) or self.rows[oid].get('name') or '').casefold(), oid))
+                keep = ranked[0]
+                self.rows[keep]['default'] = True
+            for oid in oids:
+                if oid != keep:
+                    dropped[oid] = keep
+        for oid, keep in dropped.items():
+            self.rows.pop(oid, None)
+            entries.pop(oid, None)
+            reasons.pop(oid, None)
+            scopes = self.collection_templates.pop(oid, None)
+            if keep and scopes:
+                self.collection_templates.setdefault(keep, set()).update(scopes)
+        self.dropped = dropped
+        if dropped:
+            self.warnings.add(str(len(dropped)) + ' source template(s) not imported: one template '
+                              'per created type, named after the type')
 
     def scopes(self, source_id, entries):
         engine = self.engine
@@ -211,11 +264,10 @@ class Templates:
             type_key = mirrored_type(engine, key, name)
             # Un type que l'espace avait déjà garde ses propres templates : on
             # n'en ajoute un que là où une collection en réclame un.
-            if row.get('adopted') and not scopes:
+            # One template per type the import creates: an adopted type keeps
+            # its own, and a type imported as pages gets none.
+            if row.get('adopted') or type_key == 'page':
                 continue
-            # Sans collection ni type miroir, un template vierge n'aurait aucun
-            # bouton de création derrière lequel apparaître.
-            if not scopes and type_key == 'page': continue
             source_id = 'any2any:blank-template:' + key
             notes = []
             try:

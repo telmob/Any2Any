@@ -1635,25 +1635,16 @@ class Engine(ResumeSupport):
         return str(key)
 
     def template_label(self, key, source_name=''):
-        """Le nom d'un template : celui du type, tel qu'il naît dans Anytwo.
+        """The name of a template: the name of its type, as born in Anytwo.
 
-        Le client montre le nom du template derrière le bouton de création.
-        Un template qui garde le nom de la source ment dès que l'écran a
-        renommé le type, et un template « Sans titre » ne dit rien du tout.
-        Quand un type source porte plusieurs templates, le premier prend le
-        nom du type et les suivants y ajoutent le leur, pour rester
-        distinguables dans le menu.
+        The client shows the template's name behind the create button. One
+        template per type is imported (see Templates.keep_one_per_type), so
+        it simply carries the type's name — never "Template Anytype" nor the
+        name of the source template.
         """
         label = self.type_label(key, source_name)
-        origin = str(source_name or '').strip()
-        used = self.template_labels.setdefault(str(key), [])
-        base = label if label not in used else ((label+' · '+origin) if origin and origin != label else label)
-        candidate, suffix = base, 2
-        while candidate in used:
-            candidate = base+' '+str(suffix)
-            suffix += 1
-        used.append(candidate)
-        return candidate
+        self.template_labels.setdefault(str(key), [label])
+        return label
 
     def type_column(self, key, name, *, force=False):
         typmap = self.type_mapping(key)
