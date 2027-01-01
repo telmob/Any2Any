@@ -1555,6 +1555,10 @@ class Engine(ResumeSupport):
         self._bookmark_type = str(found.get('id') or 'bookmark')
         return self._bookmark_type
 
+    def mirror_row(self, key):
+        """La ligne du type miroir — son nom choisi, son mode, son adoption."""
+        return (self.types.rows.get(str(key or '')) if self.types else None) or {}
+
     def mirror_handle(self, key):
         """Handle of the destination type, for its default template.
 
