@@ -1507,14 +1507,15 @@ class Engine(ResumeSupport):
         distinguables dans le menu.
         """
         label = self.type_label(key, source_name)
-        used = self.template_labels.setdefault(str(key), [])
-        if label not in used:
-            used.append(label)
-            return label
         origin = str(source_name or '').strip()
-        extra = (label+' · '+origin) if origin and origin != label else label+' '+str(len(used)+1)
-        used.append(extra)
-        return extra
+        used = self.template_labels.setdefault(str(key), [])
+        base = label if label not in used else ((label+' · '+origin) if origin and origin != label else label)
+        candidate, suffix = base, 2
+        while candidate in used:
+            candidate = base+' '+str(suffix)
+            suffix += 1
+        used.append(candidate)
+        return candidate
 
     def type_column(self, key, name, *, force=False):
         typmap = self.type_mapping(key)
