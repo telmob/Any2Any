@@ -62,8 +62,7 @@ def ui_clause(converter,node,identity,*,inactive=False):
         condition.update({'values':[]} if kind=='choice' else {'value':''})
         return {'id':identity, 'propertyId':prop, 'condition':condition}
     if fmt in ('text','url','email','phone'):
-        operator={'equal':'is','not_equal':'is-not','contains':'contains','not_contains':'does-not-contain',
-                  'notion_contains':'contains','notion_not_contains':'does-not-contain'}.get(op)
+        operator={'equal':'is','not_equal':'is-not','contains':'contains','not_contains':'does-not-contain'}.get(op)
         if operator is None:raise UnsupportedView('Condition texte non transposable dans une vue en ligne')
         if not isinstance(value,str) or (not inactive and not value.strip()):raise UnsupportedView('Filtre texte vide ignoré par le client Inline view')
         condition={'kind':'text','operator':operator,'value':str(value)}
@@ -100,8 +99,7 @@ def ui_clause(converter,node,identity,*,inactive=False):
         condition={'kind':'choice','operator':operator,'values':values}
     elif fmt=='date':
         if node.get('include_time') or form.get('type')=='datetime':raise UnsupportedView('Filtre avec heure non transposable en ligne')
-        operator={'equal':'is','not_equal':'is-not','greater':'after','greater_or_equal':'on-or-after',
-                  'notion_date_before':'before'}.get(op)
+        operator={'equal':'is','not_equal':'is-not','greater':'after','greater_or_equal':'on-or-after'}.get(op)
         if operator is None:raise UnsupportedView('Condition date non transposable en ligne')
         condition={'kind':'date','operator':operator,'value':converter.value(value,spec,form)['$date'][:10]}
     else:raise UnsupportedView('Format de filtre non transposable en ligne : '+str(fmt))

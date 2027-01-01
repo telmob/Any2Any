@@ -1,6 +1,6 @@
 # Anytwo relations and rollups: API verification
 
-**[Français](ANYTWO-RELATIONS-ROLLUPS.fr.md) · [English](ANYTWO-RELATIONS-ROLLUPS.en.md)**
+**[Français](ANYTWO-RELATIONS-ROLLUPS.fr.md) · [English](ANYTWO-RELATIONS-ROLLUPS.md)**
 
 Verification of the local client on 31 October 2026, read-only. No migration test was written into Anytwo.
 

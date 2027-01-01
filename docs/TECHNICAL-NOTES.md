@@ -1,12 +1,12 @@
 # Anytype to Anytwo import
 
-**[Français](NOTES-TECHNIQUES.fr.md) · [English](NOTES-TECHNIQUES.en.md)**
+**[Français](NOTES-TECHNIQUES.fr.md) · [English](TECHNICAL-NOTES.md)**
 
 Any2Any reads the local Anytype v2 API and writes into Anytwo through the shared destination engine. The common application offers Anytype or Notion at startup. The [Notion guide](NOTION-IMPORT.en.md) describes the other source.
 
 ## Connection and launch
 
-The standalone Windows archive launches with `Any2Any.exe`. The source version requires Python 3.10 or later and launches with `demarrer.bat` or `python app/server.py`. The interface listens on `127.0.0.1`, starting at port `8766`.
+The standalone Windows archive launches with `Any2Any.exe`. The source version requires Python 3.10 or later and launches with `start.bat` or `python app/server.py`. The interface listens on `127.0.0.1`, starting at port `8766`.
 
 Anytype and Anytwo must be open. Anytype normally uses port `31009`, with a key obtained by pairing. The API status button lets you check or change the accesses. The Anytwo port is detected automatically when possible, with `31310` as the usual port.
 
@@ -50,7 +50,7 @@ Anytype imports no longer have a fixed 500-object ceiling. “Stop and resume la
 
 The JSON report contains the source/target mappings, the views, the archived settings, the file transfers, the adaptations and the errors. It may contain source content. It is saved in the active profile.
 
-The [fidelity details](IMPORT-FIDELITE.en.md) specify the conversions and limits. The [bilingual changelog](../CHANGELOG.md) describes the published and upcoming changes.
+The [fidelity details](IMPORT-FIDELITY.md) specify the conversions and limits. The [bilingual changelog](../CHANGELOG.md) describes the published and upcoming changes.
 
 ## Anytype resume journal
 

@@ -897,7 +897,7 @@ class WindowsLauncherTests(unittest.TestCase):
         self.assertEqual([name for name in modules if name not in APP_FILES], [])
 
     def test_the_windows_launcher_checks_the_python_it_found(self):
-        script = (self.root / 'demarrer.bat').read_text(encoding='utf-8')
+        script = (self.root / 'start.bat').read_text(encoding='utf-8')
         self.assertIn('--profile unified', script)
         self.assertIn('sys.version_info >= (3, 10)', script)
         for label in (':nopython', ':oldpython'):
@@ -906,7 +906,7 @@ class WindowsLauncherTests(unittest.TestCase):
         self.assertTrue(script.isascii())
 
     def test_the_windows_test_launcher_runs_the_whole_suite(self):
-        script = (self.root / 'dev/tools/development/tester.bat').read_text(encoding='utf-8')
+        script = (self.root / 'dev/tools/development/test.bat').read_text(encoding='utf-8')
         self.assertIn('dev\\run_tests.py', script)
 
 

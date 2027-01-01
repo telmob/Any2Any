@@ -14,7 +14,7 @@ class DistributionLayoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             archive,_,_=build(output=Path(folder)/'source.zip')
             with zipfile.ZipFile(archive) as z:
-                names=z.namelist();self.assertIn('demarrer.bat',names);self.assertIn('app/server.py',names)
+                names=z.namelist();self.assertIn('start.bat',names);self.assertIn('app/server.py',names)
                 self.assertFalse(any('/' not in name and name.endswith('.py') for name in names))
                 self.assertFalse(any(name.startswith('dev/') for name in names))
                 z.extractall(folder)

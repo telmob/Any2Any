@@ -1,6 +1,6 @@
 # Isolated Anytype / Notion development
 
-**[Français](DEVELOPMENT.fr.md) · [English](DEVELOPMENT.en.md)**
+**[Français](DEVELOPMENT.fr.md) · [English](DEVELOPMENT.md)**
 
 ## Current state
 
@@ -18,12 +18,12 @@ The Any2Any folder is now the sole working repository, with local Git metadata. 
 
 | Version | Launcher | Default port | Settings and reports |
 |---|---|---|---|
-| Stable Anytype | stable folder, demarrer.bat | 8765 | APPDATA/anytype-anytwo-importer |
-| Common application | demarrer.bat | 8766 | APPDATA/any2any |
+| Stable Anytype | stable folder, start.bat | 8765 | APPDATA/anytype-anytwo-importer |
+| Common application | start.bat | 8766 | APPDATA/any2any |
 | Notion prototype | dev/tools/development/demarrer-notion.bat | 8876 | APPDATA/any2any-dev/notion-dev |
-| Anytype engine check in development | dev/tools/development/demarrer-anytype-dev.bat | 8877 | APPDATA/any2any-dev/anytype-dev |
+| Anytype engine check in development | dev/tools/development/anytype-dev.bat | 8877 | APPDATA/any2any-dev/anytype-dev |
 
-In this worktree, server.py and demarrer.bat now use the unified profile and an Anytype/Notion selection window before any check. The specialized launchers moved into tools/development force their former profiles. The first unified launch reuses the protected secrets of both development profiles without modifying those files; the stable configuration is never read or written.
+In this worktree, server.py and start.bat now use the unified profile and an Anytype/Notion selection window before any check. The specialized launchers moved into tools/development force their former profiles. The first unified launch reuses the protected secrets of both development profiles without modifying those files; the stable configuration is never read or written.
 
 The notion-dev profile opens the Notion journey: internal connection, inventory, selection by database/source/page and read-only compatibility analysis. The Anytype choice remains available for regressions. The Notion converter is active through notion_migration.py; writes use anytwo_backend.py and the lock shared with Anytype. See NOTION-IMPORT.en.md for limits and the authorized real test. See [API analysis and connection](NOTION-API.en.md).
 
@@ -39,7 +39,7 @@ Keep two durable branches. Temporary fix branches may start from main. Do not ch
 
 From this folder: `python -B dev/run_tests.py`, then `node dev/tests/test_notion_ui.cjs`, `node --check app/static/app.js`, `node --check app/static/i18n.js` and `node --check app/static/notion.js`. For a demonstration without APIs: `demarrer-notion.bat --demo`. Always check the profile shown by /api/config and the console before a real test.
 
-The Notion journey uses its own connection and settings popup for both APIs; the Anytype form remains independent. In this folder, demarrer.bat forces the unified profile; the two launchers under tools/development force their respective profile and port.
+The Notion journey uses its own connection and settings popup for both APIs; the Anytype form remains independent. In this folder, start.bat forces the unified profile; the two launchers under tools/development force their respective profile and port.
 
 
 ## Preparing the common version
@@ -55,6 +55,6 @@ Private reports/audits remain in reports, ignored by Git and excluded from the d
 
 The active worktree is F:/Documents/ChatGPT/Anytwo/Any2Any. The historical Any2Any-Notion folder is emptied; no report was deleted. Private data is in dev/reports and dev/.local, always ignored by Git. Active code is in app, tests and builders in dev. The historical Anytype folder is no longer the reference launcher and its files are not modified.
 
-Run demarrer.bat or python app/server.py. Test: python -B dev/run_tests.py, node dev/tests/test_notion_ui.cjs and node dev/tests/test_startup_ui.cjs. On Windows, dev\tools\development\tester.bat runs the same suite and keeps the window open at the end. Source archive: python -B dev/tools/build_release.py. Windows build on Windows: install the pyinstaller==6.22.3 development dependency, then python -B dev/tools/build_windows.py. The builder extracts its ZIP and starts the EXE in demo mode with temporary settings; both sources are checked without accessing user accounts.
+Run start.bat or python app/server.py. Test: python -B dev/run_tests.py, node dev/tests/test_notion_ui.cjs and node dev/tests/test_startup_ui.cjs. On Windows, dev\tools\development\test.bat runs the same suite and keeps the window open at the end. Source archive: python -B dev/tools/build_release.py. Windows build on Windows: install the pyinstaller==6.22.3 development dependency, then python -B dev/tools/build_windows.py. The builder extracts its ZIP and starts the EXE in demo mode with temporary settings; both sources are checked without accessing user accounts.
 
 GitHub Actions verifies Linux and Windows, builds the Windows x64 binary, then publishes both ZIPs and their SHA-256 in a new prerelease. Release 0.10.0 remains intact. Compiled files are under dev/build and are not versioned.

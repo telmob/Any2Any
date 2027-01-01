@@ -1,4 +1,4 @@
-"""Run both source regression suites from the organized checkout."""
+"""Run the regression suite from the organized checkout."""
 from pathlib import Path
 import sys
 import unittest

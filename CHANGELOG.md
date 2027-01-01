@@ -67,7 +67,7 @@
 - Preserve native toggles, columns, inline views, embedded properties, synced blocks, captions and media on the current Anytwo client. Server 0.5 HTML records remain valid editor markup; no version-based stripping is applied. Literal code and empty paragraphs are preserved.
 - Translate the whole interface: every static label, plus report issues, API errors, progress and simulation messages, in English and German. The import window now fits the screen without zooming out.
 - Publish French and English editions of every technical guide, with language switchers.
-- Add a macOS double-click launcher (`Any2Any.command`) next to `demarrer.bat` and the standalone Windows executable.
+- Add a macOS double-click launcher (`Any2Any.command`) next to `start.bat` and the standalone Windows executable.
 - Import native Anytwo templates with their content, properties and unambiguous collection defaults. Preserve an existing destination default when it differs.
 - Convert top-level Anytype tables of contents to native dynamic blocks on compatible Anytwo versions. Keep nested tables of contents as static block links.
 - Preserve compatible nested AND/OR filters, single-select comparisons and empty-value conditions in both stored queries and client controls.
@@ -94,7 +94,7 @@
 - Conserver les toggles, colonnes, vues en ligne, propriétés intégrées, blocs synchronisés, légendes et médias natifs sur le client Anytwo actuel. Les blocs HTML du serveur 0.5 restent un format valide pour l’éditeur ; aucun retrait de marqueurs selon la version. Le code littéral et les paragraphes vides sont préservés.
 - Traduire toute l’interface : libellés statiques, problèmes du bilan, erreurs d’API, progression et messages de simulation, en anglais et en allemand. La fenêtre d’import tient désormais dans l’écran sans zoom arrière.
 - Publier chaque guide technique en français et en anglais, avec un sélecteur de langue.
-- Ajouter un lanceur macOS à double-clic (`Any2Any.command`) à côté de `demarrer.bat` et de l’exécutable Windows autonome.
+- Ajouter un lanceur macOS à double-clic (`Any2Any.command`) à côté de `start.bat` et de l’exécutable Windows autonome.
 - Importer les templates natifs Anytwo avec leur contenu, leurs propriétés et leur défaut de collection lorsqu’il est déterminable. Conserver un défaut cible existant lorsqu’il diffère.
 - Convertir les sommaires Anytype de premier niveau en blocs dynamiques natifs sur les versions compatibles. Conserver les sommaires imbriqués sous forme de liens statiques vers les blocs.
 - Reprendre les filtres ET/OU imbriqués compatibles, les comparaisons de select simple et les conditions de valeurs vides, dans la requête et les contrôles du client.

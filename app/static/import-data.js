@@ -15,7 +15,7 @@
   const old=cards.get(root);if(old&&old.kind===kind&&old.space===space)return;
   root.replaceChildren();root.hidden=true;root.className='import-history';
   node('h3','Imports précédents',root);
-  node('p',kind==='notion'?'Données temporaires de lecture Notion pour cette session. Leur suppression ne supprime pas les documents importés.':'Les données enregistrées permettent de reprendre les imports et d’éviter les doublons. Leur suppression ne supprime pas les documents importés.',root);
+  node('p','Les données enregistrées permettent de reprendre les imports et d’éviter les doublons. Leur suppression ne supprime pas les documents importés.',root);
   const actions=node('div','',root);actions.className='resume-actions';
   const all=node('button','Supprimer toutes les données d’import',actions),scoped=node('button','Supprimer les données d’import concernées',actions);
   for(const button of [all,scoped]){button.type='button';button.className='btn ghost small';button.disabled=true;}

@@ -118,7 +118,6 @@ class TemplateImportTests(unittest.TestCase):
         self.assertEqual(data['kind'],'table-of-contents')
         self.assertEqual(data['data'],{})
         self.assertLess(markdown.index('<!-- /any:block'), markdown.index('# Title'))
-        self.assertNotIn('ANY2ANY_NOTION_TOC', markdown)
 
     def test_current_server_keeps_embedded_property_binding_and_dynamic_toc(self):
         original = Source.object_detail
@@ -155,7 +154,6 @@ class TemplateImportTests(unittest.TestCase):
         self.assertEqual(markdown.count('"kind":"table-of-contents"'),1)
         self.assertLess(markdown.index('<!-- /any:columns -->'),markdown.index('"kind":"table-of-contents"'))
         self.assertLess(markdown.index('"kind":"table-of-contents"'),markdown.index('Following'))
-        self.assertNotIn('ANY2ANY_NOTION_TOC',markdown)
         self.assertTrue(any('déplacé' in issue for issue in engine.results['a']['issues']))
 
     def test_failed_template_does_not_become_collection_default(self):

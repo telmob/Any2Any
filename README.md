@@ -1,116 +1,112 @@
 # Any2Any — Anytype / Notion → Anytwo
 
-**[Français](README.md) · [English](README.en.md)**
+**[Français](README.md) · [English](README.md)**
 
-**Any2Any** est un outil de migration permettant de transférer des données d’**Anytype** ou de **Notion** vers **Anytwo**. Il utilise les API locales d’Anytype et d’Anytwo, et l’API Internet de Notion.
-
-Une **interface web locale** permet de choisir la source au démarrage, de vérifier les accès, de sélectionner les éléments et de configurer leur destination Anytwo. Anytype et Notion réutilisent le même moteur de destination.
+**Any2Any** is a tool for importing **Anytype** or **Notion** into **Anytwo**. Its local web interface lets you choose the source, check access, select content and configure the destination. Both sources reuse the same Anytwo backend. Anytype and Anytwo use local APIs; Notion uses its Internet API.
 
 > [!WARNING]
-> **Outil expérimental — versions alpha d’Anytwo**
+> **Experimental tool — Anytwo alpha builds**
 >
-> Any2Any a été développé et utilisé pour **tester les versions alpha d’Anytwo**, et non comme solution de migration stable ou officiellement prise en charge. Il est fonctionnel sur certains scénarios, mais **aucune garantie n’est donnée quant à sa compatibilité avec les versions futures d’Anytwo, au bon déroulement d’un import ou à la qualité et à la fidélité des éléments transférés**. Les API et les formats peuvent évoluer sans préavis.
+> Any2Any was developed and used to **test alpha versions of Anytwo**, not as a stable or officially supported migration solution. It works in certain scenarios, but **there is no guarantee of compatibility with future Anytwo versions, successful migration, or the accuracy, completeness, or quality of imported items**. APIs and data formats may change without notice.
 >
-> **Ne migrez pas vos seules copies de données importantes.** Sauvegardez vos données, commencez avec quelques objets dans un **espace Anytwo de test**, puis vérifiez manuellement les résultats. Il n’y a ni annulation automatique ni garantie d’absence de doublons.
+> **Do not migrate the only copy of important data.** Back up your data, begin with a few objects in a **test Anytwo space**, and check the results manually. There is no automatic rollback or guarantee against duplicate imports.
 
-## Fonctionnalités
+## Features
 
-- **Sélection Anytype** : espaces, collections, types et objets ; ajout facultatif des éléments liés.
-- **Arrêt et reprise Anytype** : correspondances persistantes entre imports, complétion des liens entre sélections et conservation des modifications manuelles détectées, sans plafond fixe de nombre d’objets.
-- **Sélection Notion** : pages et bases dans une arborescence sélectionnable sur trois niveaux ; les descendants d’un élément coché sont aussi importés. L’option des éléments liés concerne ceux hors de cette arborescence.
-- **Vues Notion** : vues inline et vues de collections, filtres, tris, regroupements compatibles et réglages de galerie. Relations bidirectionnelles et rollups compatibles sont configurés dans Anytwo.
-- **Widgets Anytype** : les raccourcis vers les pages et collections importées sont repris dans l’Overview, avec leur ordre et les modes Link ou Views.
-- **Destination Anytwo** : espace existant ou nouvel espace. Pour Anytype, une collection existante peut aussi être choisie lorsque ce mode est proposé. Pour Notion, chaque source de données importée crée sa collection/supertag et ses propriétés ; les schémas ne sont pas fusionnés avec une collection existante.
-- **Import de contenu** : pages, propriétés et relations, textes mis en forme, liens, images et autres fichiers, dans la limite des capacités de conversion actuelles.
-- **Chats Anytype natifs** : recréer les chats de l’espace sans messages, titre ni icône source. Cette option ne crée plus de page d’archive.
-- **Sources en lecture seule** : aucune modification d’Anytype ou de Notion. Les fichiers Notion sont récupérés sur Internet ; leurs téléchargements ne reçoivent pas le jeton API.
-- **Simulation avant import** : bouton **Tester** pour examiner le périmètre prévu sans écrire dans Anytwo.
-- **Rapport après import** : objets importés, raisons de leur sélection, adaptations, limitations et erreurs, exportable en JSON.
-- **Imports précédents** : cadre sous la configuration pour supprimer les données locales de la source active, globalement ou par espace source. Les documents Anytwo, autorisations et bilans restent conservés.
-- **Interface multilingue** : français, anglais et allemand ; la langue choisie est mémorisée dans le navigateur.
+- **Anytype selection**: spaces, collections, types and objects, with optional linked objects.
+- **Anytype stop and resume**: persistent mappings across imports, completion of links across selections and protection of detected manual edits, without a fixed object-count ceiling.
+- **Notion selection**: a tree with three selectable levels; selected branches include their deeper descendants. Linked objects outside the tree are optional.
+- **Notion views and properties**: compatible inline and collection views, filters, sorts, grouping, gallery settings, two-way relations and rollups.
+- **Anytype widgets**: shortcuts to imported pages and collections are added to Overview in source order, using Link or Views.
+- **Anytwo destination**: choose an existing space or create one. Anytype can also use an existing collection where that mode is offered. Each imported Notion data source creates its own collection/supertag and properties; its schema is not merged into an existing collection.
+- **Content migration**: pages, properties and relations, formatted text, links, images, and other files, subject to the current converter’s capabilities.
+- **Native Anytype chats**: recreate space chats without source messages, titles or icons. This option no longer creates archive pages.
+- **Read-only sources**: neither Anytype nor Notion is modified. Notion files are downloaded over the Internet without sending the API token to their hosts.
+- **Pre-import simulation**: use **Test** to inspect the planned scope without writing to Anytwo.
+- **Migration report**: imported objects, why they were included, adaptations, unsupported features, and errors, with JSON export.
+- **Previous imports**: a panel below configuration clears local data for the active source, globally or by source space. Anytwo documents, authorization and reports are retained.
+- **Multilingual interface**: French, English, and German; your selection is saved in the browser.
 
-## Installation et utilisation
+## Getting started
 
-**Prérequis :** le client **Anytwo** ouvert. L’archive **Windows autonome** inclut Python ; l’archive **source** demande Python **3.10+**. Pour Anytype, ouvrez aussi son client et autorisez son API. Pour Notion, utilisez un jeton de connexion autorisé à lire les pages voulues ; le client Notion n’a pas besoin d’être ouvert. Aucune bibliothèque Python supplémentaire n’est nécessaire.
+**Requirements:** a running **Anytwo** client. The **standalone Windows** archive bundles Python; the **source** archive requires Python **3.10+**. For Anytype imports, also open its desktop client and authorize its API. For Notion, provide a connection token with read access to the selected pages; the Notion desktop client is not required. No additional Python libraries are needed.
 
-1. Ouvrez les [releases GitHub](https://github.com/Shampra/Any2Any/releases) et téléchargez l’archive **de l’application** jointe à la publication souhaitée. Décompressez-la dans un dossier dédié, puis ouvrez ce dossier. L’empreinte SHA-256 jointe permet de vérifier le téléchargement.
-2. Ouvrez Anytwo et, si vous importez depuis Anytype, son client.
-3. Lancez l’application selon votre système :
-   - **Windows autonome** : double-cliquez sur **`Any2Any.exe`**, directement à la racine de l’archive.
-   - **Windows source** : double-cliquez sur **`demarrer.bat`**. Le script cherche Python, vérifie qu’il est en version 3.10 ou plus récente, et laisse la fenêtre ouverte avec la marche à suivre s’il ne trouve pas de version utilisable.
-   - **macOS** : double-cliquez sur **`Any2Any.command`**. Si macOS bloque l’ouverture, cliquez avec le bouton droit sur le fichier, choisissez **Ouvrir**, puis confirmez. Le terminal affiche l’adresse locale.
-   - **Linux ou terminal** : `./Any2Any.command` ou `python3 app/server.py --profile unified`.
-4. Le navigateur s’ouvre sur `http://127.0.0.1:8766`. Si ce n’est pas le cas, ouvrez cette adresse à la main ; elle est aussi affichée dans le terminal.
-5. Choisissez **Anytype** ou **Notion** dans la fenêtre d’accueil, puis vérifiez les accès. Un jeton Notion mémorisé est contrôlé automatiquement. La source peut ensuite être changée dans le sélecteur en haut de l’écran.
-6. Sélectionnez les données à importer et la destination Anytwo.
-7. Utilisez **Tester**, puis **Importer** après avoir vérifié la destination.
-8. Fermez la fenêtre du terminal (ou `Ctrl+C`) pour arrêter l’application ; les réglages sont conservés pour la prochaine ouverture.
+1. Open the [GitHub releases](https://github.com/Shampra/Any2Any/releases) and download the **application archive** attached to the desired release. Extract it into a dedicated folder and open that folder. The attached SHA-256 file can be used to verify the download.
+2. Open Anytwo and, for an Anytype import, Anytype.
+3. Start the application for your system:
+   - **Windows standalone**: double-click **`Any2Any.exe`** at the top level of the archive.
+   - **Windows source**: double-click **`start.bat`**. The script looks for Python, checks that it is version 3.10 or newer, and keeps the window open with what to do when it finds no usable one.
+   - **macOS**: double-click **`Any2Any.command`**. If macOS blocks it, right-click the file, choose **Open**, then confirm. The terminal prints the local address.
+   - **Linux or a terminal**: `./Any2Any.command` or `python3 app/server.py --profile unified`.
+4. The browser opens `http://127.0.0.1:8766`. If it does not, open that address yourself; it is also printed in the terminal.
+5. Choose **Anytype** or **Notion** in the welcome dialog, then complete the access checks. Saved Notion tokens are checked automatically.
+6. Select your content and destination. Run **Test**, then **Import**.
+7. Close the terminal window (or press `Ctrl+C`) to stop the application; settings are kept for next time.
 
-### Organisation du dossier
+### Folder layout
 
-L’archive Windows contient `Any2Any.exe` à la racine, les dépendances dans `_internal/` et la documentation dans `documentation/`. Gardez ces dossiers avec l’exécutable.
+The Windows archive has `Any2Any.exe` at the top level, dependencies under `_internal/` and documentation under `documentation/`. Keep these folders alongside the executable.
 
-Le dépôt et l’archive source conservent les lanceurs à la racine (`demarrer.bat`, `demo.bat`, `Any2Any.command`) ; les fichiers nécessaires sont regroupés dans `app/`. Le dossier `dev/`, présent dans le dépôt mais exclu de l’archive de l’application, rassemble les tests et les outils de développement.
+The repository and source archive keep launchers at the top level (`start.bat`, `demo.bat`, `Any2Any.command`) and runtime files under `app/`. The repository’s `dev/` folder groups tests and development tools and is excluded from the application archive.
 
-Si le port `8766` est déjà utilisé, l’application choisit le suivant : l’adresse réellement utilisée est affichée dans le terminal. Aucun droit administrateur n’est demandé, et rien n’est exposé en dehors de `127.0.0.1`.
+If port `8766` is already in use, the application picks the next one: the address actually used is printed in the terminal. No administrator rights are required and nothing is exposed outside `127.0.0.1`.
 
-### Premier lancement de l’exécutable
+### First launch of the executable
 
-L’exécutable **`Any2Any.exe`** est produit par GitHub Actions pour chaque publication et joint au release. Il n’installe rien et ne demande pas Python, mais Windows peut afficher un avertissement SmartScreen (éditeur non signé) : cliquez sur **Informations complémentaires**, puis **Exécuter quand même**. Les fichiers `_internal/`, `documentation/` et l’exécutable doivent rester ensemble. Un raccourci vers `Any2Any.exe` peut être placé sur le bureau.
+**`Any2Any.exe`** is produced by GitHub Actions for every release and attached to it. It installs nothing and does not need Python, but Windows may show a SmartScreen warning (unsigned publisher): click **More info**, then **Run anyway**. The executable, `_internal/` and `documentation/` must stay together. You can put a shortcut to `Any2Any.exe` on your desktop.
 
-### Connexion à la source
+### Connect your source
 
-- **Anytype** : laissez Anytype et Anytwo ouverts. Utilisez **Autoriser dans Anytype**, puis terminez l’association demandée. Les échanges source passent par l’API locale.
-- **Notion** : créez une connexion interne avec accès en lecture et partagez avec elle les pages et bases à importer. Saisissez le jeton uniquement dans le formulaire de l’outil ; le partage d’une page qui contient une vue liée ne garantit pas l’accès à sa base d’origine. Le jeton peut être mémorisé sous Windows, puis oublié depuis les réglages. Internet est nécessaire ; le client Notion peut rester fermé. Voir [le guide de connexion Notion](docs/NOTION-API.fr.md).
+- **Anytype**: keep Anytype and Anytwo running. Choose **Authorize in Anytype**, then complete the pairing request. Source reads use the local API.
+- **Notion**: create an internal connection with read access and share the pages/databases you want to import with it. Enter the token only in the tool’s local form. Sharing a page containing a linked view may not grant access to its original database. On Windows, the token can be remembered and later forgotten in settings. Internet access is required; the Notion desktop app can remain closed. See the [Notion connection guide](docs/NOTION-API.en.md).
 
-Le bouton d’état des API, en haut à droite, permet de rouvrir les réglages de connexion. Les options **Récupérer les fichiers** et **Importer les éléments liés** sont adaptées à la source et au périmètre choisis.
+The API status button at the top right reopens connection settings. **Retrieve files** and **Import linked items** options adapt to the source and selected scope.
 
-Pour explorer des données fictives sans connexion ni import réel, utilisez `demo.bat` (Windows), `Any2Any.command --demo` (macOS) ou `python app/server.py --demo`, selon votre archive. L’import reste désactivé dans ce mode, mais l’interface et la langue se testent librement.
+Use `demo.bat` (Windows), `Any2Any.command --demo` (macOS) or `python app/server.py --demo` to explore sample content without real writes. Import stays disabled in this mode, but the interface and language selection can be tested freely. The source selector at the top lets you switch applications later.
 
+The interface listens on `127.0.0.1`, starting at port `8766`. On Windows, settings are stored in `%APPDATA%/any2any`; remembered credentials use Windows DPAPI. The first launch can reuse saved development credentials without changing the old profiles. Typical destination/source API ports are `31310` for Anytwo and `31009` for Anytype.
 
-L’interface écoute uniquement sur `127.0.0.1` (port local à partir de `8766`). Les réglages sont conservés dans `%APPDATA%/any2any` sous Windows. Les autorisations mémorisées dans les profils de développement peuvent être reprises à la première ouverture, sans modifier les anciennes configurations. Les secrets mémorisés sont protégés par Windows DPAPI.
+Remembering Anytype authorization is optional: protected by Windows and enabled by default on Windows; disabled by default on other systems, where opting in saves the key as plain text in the profile. The report and settings offer journal and SQLite companion-file deletion after confirmation. This keeps Anytwo documents, reports and authorizations, but loses the mappings used for resuming and preventing duplicates.
 
-La mémorisation Anytype est facultative : protégée par Windows et activée par défaut sous Windows ; désactivée par défaut sur les autres systèmes, où l’option enregistre la clé en clair dans le profil. Le bilan et les paramètres permettent de supprimer le journal de reprise et ses fichiers SQLite annexes, après confirmation. Cette suppression conserve les documents Anytwo, les bilans et les autorisations, mais perd les correspondances permettant la reprise et la prévention des doublons.
- Le port Anytwo habituel est `31310` et le port Anytype habituel `31009`.
+## Known limitations
 
-## Limitations connues
+**Features without a supported equivalent in Anytwo**
 
-**Fonctionnalités sans équivalent pris en charge dans Anytwo**
+- Text, background, block, cell and callout colours — 🔵 Anytype · ⚫ Notion.
+- Text alignment within blocks and cells — 🔵 Anytype · ⚫ Notion.
+- Views inside callouts or block columns — 🔵 Anytype · ⚫ Notion.
+- Nested table of contents: moved after its enclosing block to remain functional — 🔵 Anytype · ⚫ Notion.
+- File and image properties — 🔵 Anytype.
+- Graph and Calendar views — 🔵 Anytype.
+- Live-formula, button, rich-text and file/media properties — ⚫ Notion.
+- Chart, feed, map, calendar and timeline views — ⚫ Notion.
+- Forms — ⚫ Notion.
+- Action-button blocks — ⚫ Notion.
+- Breadcrumbs, tabs, reminders, sub-items and automations — ⚫ Notion.
+- Cover images and conditional view colours — ⚫ Notion.
 
-- Couleurs des textes, fonds, blocs, cellules et callouts — 🔵 Anytype · ⚫ Notion.
-- Alignement des textes dans les blocs et les cellules — 🔵 Anytype · ⚫ Notion.
-- Vues dans les callouts ou les colonnes de blocs — 🔵 Anytype · ⚫ Notion.
-- Sommaire imbriqué : déplacé après le bloc englobant pour rester fonctionnel — 🔵 Anytype · ⚫ Notion.
-- Propriétés fichiers et images — 🔵 Anytype.
-- Vues Graph et Calendar — 🔵 Anytype.
-- Propriétés formules recalculées, boutons, texte riche et fichiers/médias — ⚫ Notion.
-- Vues graphique, fil d’actualité, carte, calendrier et chronologie — ⚫ Notion.
-- Formulaires — ⚫ Notion.
-- Blocs boutons d’action — ⚫ Notion.
-- Fil d’Ariane, onglets, rappels, sous-éléments et automatisations — ⚫ Notion.
-- Images de couverture et couleurs conditionnelles des vues — ⚫ Notion.
+- Recreated Anytype chats omit source messages, titles and icons.
 
-**Fonctionnements différents**
+**Different behaviour**
 
-- Types et portée locale/globale des propriétés — 🔵 Anytype.
-- Vues globales : une seule collection cible ; sources par propriété ou multiples non converties — 🔵 Anytype.
-- Bookmarks enrichis et aperçus de liens : rendu source non conservé — 🔵 Anytype · ⚫ Notion.
-- Discussions : pas de reprise comme conversations natives — 🔵 Anytype · ⚫ Notion.
-- Chats recréés sans messages, titre ni icône source — 🔵 Anytype.
+- Types and local/global property scope — 🔵 Anytype.
+- Global views: one destination collection only; property-based or multiple sources not converted — 🔵 Anytype.
+- Rich bookmarks and link previews: source presentation not preserved — 🔵 Anytype · ⚫ Notion.
+- Discussions: not recreated as native conversations — 🔵 Anytype · ⚫ Notion.
 
-**Limites de l’importeur ou des API**
+**Importer or API limitations**
 
-- Certains filtres dynamiques, tris personnalisés et restrictions de relation non transposables — 🔵 Anytype · ⚫ Notion.
-- Mini-apps et propriétés des bookmarks non importées ; widgets système ignorés — 🔵 Anytype.
-- Dates système de création/modification d’origine non restituées — 🔵 Anytype.
-- Historique et barre latérale non importés ; wikis à étudier — ⚫ Notion.
-- Fichiers limités à 100 Mio — 🔵 Anytype · ⚫ Notion.
-- Pas de synchronisation continue ni d’annulation globale — 🔵 Anytype · ⚫ Notion.
-- Reprise : anciens imports non associés automatiquement ; cas ambigus ou non vérifiables à contrôler manuellement — 🔵 Anytype.
-- Pas de reprise persistante des écritures — ⚫ Notion.
+- Some dynamic filters, custom sorts and relation restrictions cannot be mapped — 🔵 Anytype · ⚫ Notion.
+- Mini-apps and bookmark properties not imported; built-in widgets skipped — 🔵 Anytype.
+- Original system creation/modification timestamps not restored — 🔵 Anytype.
+- History and sidebar not imported; wiki import under investigation — ⚫ Notion.
+- Files limited to 100 MiB — 🔵 Anytype · ⚫ Notion.
+- No continuous synchronization or global rollback — 🔵 Anytype · ⚫ Notion.
+- Resumption: older imports not associated automatically; ambiguous or unverifiable cases require manual checks — 🔵 Anytype.
+- No persistent write resumption — ⚫ Notion.
 
-## À propos du projet
+## About the project
 
-Ce projet est indépendant et **n’est ni officiel ni affilié à Anytype, Notion ou Anytwo**. Any2Any est distribué sous [licence GNU GPLv3](LICENSE). Copyright (c) 2026 Shampra.
+This is an independent project and **is not officially affiliated with Anytype, Notion or Anytwo**. Any2Any is distributed under the [GNU GPLv3 license](LICENSE). Copyright (c) 2026 Shampra.
 
-Fonctionnement détaillé : [import Anytype](docs/NOTES-TECHNIQUES.fr.md), [import Notion](docs/NOTION-IMPORT.fr.md) et [connexion/API Notion](docs/NOTION-API.fr.md). Chaque guide existe aussi en anglais (`.en.md`). L’historique des changements est disponible dans le [changelog](CHANGELOG.md).
+Detailed documentation: [Anytype import](docs/TECHNICAL-NOTES.md), [Notion import](docs/NOTION-IMPORT.en.md) and [Notion connection/API](docs/NOTION-API.en.md). French and English editions of every guide are available. See the [changelog](CHANGELOG.md) for the release history.

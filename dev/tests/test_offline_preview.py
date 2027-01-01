@@ -32,7 +32,7 @@ class OfflinePreviewTests(unittest.TestCase):
         self.assertIn('Anytype / Notion → Anytwo · Outil expérimental', self.page)
         self.assertIn('APIs unavailable: preview only.', self.language)
         self.assertIn('APIs nicht verfügbar: nur Vorschau.', self.language)
-        for path in ('README.md', 'README.en.md'):
+        for path in ('README.md', 'README.md'):
             text = (ROOT / path).read_text(encoding='utf-8')
             self.assertNotRegex(text.splitlines()[0], r'v\d+\.\d+')
         self.assertIn("server_version = 'Any2AnyUI/' + VERSION", (ROOT / 'app' / 'server.py').read_text(encoding='utf-8'))

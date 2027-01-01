@@ -10,11 +10,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class PublicReadmeTests(unittest.TestCase):
     def test_both_readmes_have_alpha_warning(self):
-        for name, phrase in [('README.md', 'versions alpha'), ('README.en.md', 'alpha versions')]:
+        for name, phrase in [('README.md', 'versions alpha'), ('README.md', 'alpha versions')]:
             text = (ROOT / name).read_text(encoding='utf-8')
             self.assertIn('# Any2Any', text)
             self.assertIn(phrase, text)
-            self.assertIn('README.en.md', text)
+            self.assertIn('README.md', text)
             self.assertIn('README.md', text)
 
     def test_language_picker_on_both_screens(self):
@@ -100,7 +100,7 @@ const sandbox={navigator:{language:'fr-FR'},localStorage:{getItem:()=>null,setIt
 vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),sandbox);
 const html=fs.readFileSync(process.argv[2],'utf8');
 const t=sandbox.Any2AnyI18n.t;
-const skip=new Set(['Any2Any','Anytype','Notion','Anytwo','FR','EN','DE','A','JSON','API','ID','NOTION → ANYTWO','SIMULATION','Alt+Tab']);
+const skip=new Set(['Any2Any','Anytype','Anytwo','A','JSON','API','ID','SIMULATION','Alt+Tab']);
 const missing=new Set();
 const body=html.replace(/<script[\s\S]*?<\/script>/g,'').replace(/<style[\s\S]*?<\/style>/g,'');
 for(const m of body.matchAll(/>([^<>]+)</g)){

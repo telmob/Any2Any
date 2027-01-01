@@ -1,6 +1,6 @@
 # Source demonstration pages
 
-**[Français](SOURCE-FIXTURES.fr.md) · [English](SOURCE-FIXTURES.en.md)**
+**[Français](SOURCE-FIXTURES.fr.md) · [English](SOURCE-FIXTURES.md)**
 
 The JSON examples are in `examples/notion-test-page.json` and `examples/anytype-test-page.json`. They describe the basic blocks, without private identifiers or keys.
 

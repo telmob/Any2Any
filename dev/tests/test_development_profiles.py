@@ -9,11 +9,11 @@ import server
 class DevelopmentProfileTests(unittest.TestCase):
     def test_profiles_do_not_share_stable_settings_or_each_other(self):
         with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{'APPDATA':tmp}):
-            notion=get_profile('notion-dev');anytype=get_profile('anytype-dev')
-            self.assertNotEqual(notion.config_dir,anytype.config_dir)
-            self.assertNotEqual(notion.port,anytype.port)
-            self.assertNotIn(8765,(notion.port,anytype.port))
-            for p in (notion,anytype):
+            unified=get_profile('unified');anytype=get_profile('anytype-dev')
+            self.assertNotEqual(unified.config_dir,anytype.config_dir)
+            self.assertNotEqual(unified.port,anytype.port)
+            self.assertNotIn(8765,(unified.port,anytype.port))
+            for p in (anytype,):
                 self.assertNotEqual(p.config_dir,Path(tmp)/'anytype-anytwo-importer')
                 self.assertEqual(p.config_dir.parent,Path(tmp)/'any2any-dev')
 
@@ -25,7 +25,7 @@ class DevelopmentProfileTests(unittest.TestCase):
         previous=server.RUNTIME_PROFILE.name
         try:
             with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{'APPDATA':tmp}):
-                for name in ('notion-dev','anytype-dev'):
+                for name in ('anytype-dev',):
                     server.configure_runtime(name)
                     self.assertEqual(server.CONFIG_PATH,Path(tmp)/'any2any-dev'/name/'settings.json')
                     self.assertEqual(server.load_settings()['anytype_key'],'')

@@ -1,8 +1,8 @@
 # Anytype import fidelity
 
-**[Français](IMPORT-FIDELITE.fr.md) · [English](IMPORT-FIDELITE.en.md)**
+**[Français](IMPORT-FIDELITE.fr.md) · [English](IMPORT-FIDELITY.md)**
 
-This document describes the current behaviour of the converter. The [Anytype usage guide](NOTES-TECHNIQUES.en.md) covers selection and access. The [changelog](../CHANGELOG.md) keeps the history of changes.
+This document describes the current behaviour of the converter. The [Anytype usage guide](TECHNICAL-NOTES.md) covers selection and access. The [changelog](../CHANGELOG.md) keeps the history of changes.
 
 ## Properties and collections
 
