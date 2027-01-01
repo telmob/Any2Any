@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const S = {
   config: {}, sourceSpaces: [], targetSpaces: [], inventory: null,
   sourceSpaceId: '', selection: {kind:null, collectionId:null, typeKeys:[], ids:[]}, expandedTypes: new Set(), settingsOpen:false, mappingPrefs:{},
-  mode: 'simple', importRunning:false, lastReport:null, targetCollections: [], targetTypes: [], typePrefs:{}, loadingInventory:false, simulation:null,
+  importRunning:false, lastReport:null, targetCollections: [], targetTypes: [], typePrefs:{}, loadingInventory:false, simulation:null,
   challengeId:'', connecting:false, apiReady:false, checks:{anytwo:null, anytype:null}, inventoryTicket:0, refreshing:false,
 };
 const hidden = (el, yes) => { (typeof el==='string'?$(el):el).classList.toggle('hidden',!!yes); };
@@ -43,11 +43,7 @@ function setApiAvailability(ready, checking=false){
   $('test-btn').disabled=!ready || !S.selection.kind || S.importRunning;
 }
 async function runChecks(){
-  if(S.config.source_kind==='notion'){
-    hidden('connection-overlay',true);hidden('anytype-content',true);hidden('notion-workspace',false);
-    S.apiReady=false;await window.NotionSource.activate(S.config);return;
-  }
-  window.NotionSource.closeSettings();window.NotionSource.closeLoading();hidden('anytype-content',false);hidden('notion-workspace',true);
+  hidden('anytype-content',false);
   if(S.connecting) return;
   S.connecting=true;
   setApiAvailability(false,true);
@@ -106,7 +102,6 @@ async function runChecks(){
 }
 async function loadConfig(){
   let c=await request('/api/config'); S.config=c;
-  $('source-kind').value=c.source_kind||'anytype';
   label('app-version',c.version?'v'+c.version:'');
   label('demo-badge','Mode démo');hidden('demo-badge',!c.demo);
   $('anytype-port').value=c.anytype_port||31009;
@@ -553,7 +548,7 @@ function plan(){
     mappings.set(el.dataset.key,{...(mappings.get(el.dataset.key)||{}),...decision});
   }
   target.type_mappings=[...mappings.values()];
-  return {mode:S.mode,source_space:src,selection:{kind:S.selection.kind,collection_id:S.selection.collectionId,
+  return {mode:'simple',source_space:src,selection:{kind:S.selection.kind,collection_id:S.selection.collectionId,
     type_keys:S.selection.typeKeys,ids:S.selection.ids},target,
     language:(window.Any2AnyI18n?.getLanguage?.()||'fr'),
     files:$('files-option').checked,follow_links:S.selection.kind!=='space'&&$('links-option').checked,import_chats:$('chats-option').checked,
@@ -567,10 +562,9 @@ function plan(){
 }
 
 function updateImportButton(){
-  if(S.config.source_kind!=='notion')window.Any2AnyImportData?.mount($('resume-main'),'anytype',S.sourceSpaceId||null);
-  $('import-btn').disabled= !apiReady() || !S.selection.kind || S.config.demo || S.mode!=='simple' || S.importRunning;
+  window.Any2AnyImportData?.mount($('resume-main'),'anytype',S.sourceSpaceId||null);
+  $('import-btn').disabled= !apiReady() || !S.selection.kind || S.config.demo || S.importRunning;
   label('actions-notice',!apiReady()?'API indisponibles : l’interface reste consultable, mais aucun test ou import n’est possible.':
-    S.mode!=='simple'?'Synchronisation en cours de développement : utilisez Import simple.':
     S.config.demo?'Import désactivé en mode démonstration.':
     'L’import crée des données dans Anytwo après confirmation. Tester ne modifie rien.');
 }
@@ -725,7 +719,6 @@ async function closeLog(){
   if(S.simulation){S.simulation.abort();S.simulation=null;}hidden('log-overlay',true);
 }
 function openSettings(){
-  if(S.config.source_kind==='notion'){window.NotionSource.openSettings();return;}
   const data=$('local-data-settings');data.replaceChildren();window.Any2AnyPrivacy?.append(data,{}, {always:true});
   S.settingsOpen=true;
   hidden('connection-overlay',false);hidden('connect-help',false);
@@ -741,33 +734,6 @@ function closeSettings(){
 }
 function openCompatibility(){
   S.lastFocused=document.activeElement;
-  const notion=$('source-kind').value==='notion';
-  const list=$('compat-overlay').querySelector('.compat-list'),intro=$('compat-intro');
-  if(!list.dataset.anytype){list.dataset.anytype=list.innerHTML;intro.dataset.anytype=intro.innerHTML;}
-  if(notion){
-    intro.textContent='Certaines fonctionnalités de Notion ne peuvent pas être reprises à l’identique dans Anytwo. Cette liste n’est pas exhaustive. Le bilan de vérification précise les adaptations des éléments détectés.';
-    list.replaceChildren();
-    const limits=[
-      'Vues : formats graphique, fil d’actualité, carte et chronologie non reproduits ; calendrier à étudier',
-      'Vues : couleurs conditionnelles, sous-éléments et automatisations non reproduits',
-      'Les vues intégrées ne peuvent pas rester dans des colonnes de blocs',
-      'Vues : certains regroupements et filtres avancés ne sont pas transposables',
-      'Propriétés : formules importées sous forme de résultats figés, sans recalcul',
-      'Propriétés : boutons non reproduits ; texte riche adapté en texte brut ; fichiers et médias conservés sous forme de liens vers les pièces jointes récupérées',
-      'Propriétés : certains fuseaux horaires de plages de dates ne sont pas transposables',
-      'Pages : aperçus web externes conservés comme liens ; boutons, fil d’Ariane et onglets non reproduits',
-      'Pages : sommaire statique avec liens vers les titres',
-      'Pages : colonnes de blocs au-delà de quatre à adapter',
-      'Pages : dates de rappel non conservées',
-      'Pages : image de couverture adaptée en image dans le contenu',
-      'Pages : couleurs de texte et de fond non conservées ; soulignement selon la version Anytwo',
-      'Historique : non importé',
-      'Imports à étudier : wikis et calendriers'
-    ];
-    for(const text of limits){const item=document.createElement('li');item.textContent=text;list.append(item);}
-  }else{
-    list.innerHTML=list.dataset.anytype;intro.innerHTML=intro.dataset.anytype;
-  }
   hidden('compat-overlay',false);
   $('close-compat').focus();
 }
@@ -775,37 +741,8 @@ function closeCompatibility(){
   hidden('compat-overlay',true);
   S.lastFocused?.focus();
 }
-async function chooseSource(kind){
-  if(S.importRunning||S.connecting||S.choosingSource){$('source-kind').value=S.config.source_kind;return;}
-  if(!['anytype','notion'].includes(kind))return;
-  const previous=S.config.source_kind;S.choosingSource=true;
-  for(const id of ['choose-anytype','choose-notion'])$(id).disabled=true;
-  label('source-choice-status','Ouverture de la connexion…');
-  try{
-    await post('/api/config',{source_kind:kind});
-    S.inventoryTicket++;S.sourceSpaceId='';S.inventory=null;S.selection={kind:null,collectionId:null,typeKeys:[],ids:[]};
-    S.config.source_kind=kind;$('source-kind').value=kind;hidden('source-overlay',true);
-    await runChecks();
-  }catch(error){$('source-kind').value=previous;label('source-choice-status',error.message);toast(error.message);}
-  finally{S.choosingSource=false;for(const id of ['choose-anytype','choose-notion'])$(id).disabled=false;}
-}
-function sourceWelcome(){
-  hidden('connection-overlay',true);hidden('anytype-content',true);hidden('notion-workspace',true);
-  label('connection-text','Choisir une source');hidden('source-overlay',false);
-  $('choose-'+(S.config.source_kind==='notion'?'notion':'anytype')).focus();
-}
 function bindEvents(){
-  $('source-kind').addEventListener('change',e=>chooseSource(e.target.value));
-  $('choose-anytype').addEventListener('click',()=>chooseSource('anytype'));
-  $('choose-notion').addEventListener('click',()=>chooseSource('notion'));
-  $('source-overlay').addEventListener('keydown',e=>{
-    if(e.key!=='Tab')return;
-    const first=$('choose-anytype'),last=$('choose-notion');
-    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
-    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
-  });
   $('compat-details').addEventListener('click',openCompatibility);
-  $('notion-compat-details').addEventListener('click',openCompatibility);
   $('close-compat').addEventListener('click',closeCompatibility);
   $('ack-compat').addEventListener('click',closeCompatibility);
   $('compat-overlay').addEventListener('click',e=>{if(e.target===e.currentTarget)closeCompatibility();});
@@ -828,17 +765,12 @@ function bindEvents(){
   $('destination-space').addEventListener('change',()=>{S.mappingPrefs={};S.typePrefs={};updateSpaceDestination();});
   $('destination-collection').addEventListener('change',updateCollectionDestination);
   $('import-into-collection').addEventListener('change',updateCollectionDestination);
-  $('mode-help').addEventListener('click',()=>hidden('help-pop',!$('help-pop').classList.contains('hidden')));
-  document.querySelectorAll('[data-mode]').forEach(button=>button.addEventListener('click',()=>{
-    S.mode=button.dataset.mode;updateImportButton();
-    document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===S.mode));
-  }));
   $('test-btn').addEventListener('click',simulate);
   $('import-btn').addEventListener('click',startImport);
   $('export-report').addEventListener('click',()=>{if(!S.lastReport)return;const blob=new Blob([JSON.stringify(S.lastReport,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='bilan-import-anytype-anytwo.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
   $('close-log').addEventListener('click',()=>{if(S.importRunning)return toast('Utilisez « Arrêter et reprendre plus tard » pour interrompre cet import.');closeLog();});$('stop-log').addEventListener('click',closeLog);
 }
-(async function init(){bindEvents();try{await loadConfig();if(S.config.choose_source_on_start)sourceWelcome();else await runChecks();}catch(e){
+(async function init(){bindEvents();try{await loadConfig();await runChecks();}catch(e){
   toast('Initialisation : '+e.message);
   S.checks={anytwo:{state:'error',detail:e.message},anytype:{state:'error',detail:e.message}};
   setApiAvailability(false);
