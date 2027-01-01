@@ -437,8 +437,11 @@ function renderTypeDecisions(){
     select.append(selectOption('rename','Créer un type sous un autre nom…'));
     // Les types du noyau portent la mention : ils sont proposés même quand
     // l'espace de destination n'existe pas encore pour les lister.
-    S.targetTypes.forEach(x=>select.append(selectOption('existing:'+x.id,
-      x.builtin?'Type Anytwo · '+x.name+' (type du noyau)':'Type Anytwo existant · '+x.name)));
+    // A Contacts app row shares the Profile id with the Profile row itself:
+    // its own value keeps the two apart in the menu.
+    S.targetTypes.forEach(x=>select.append(selectOption('existing:'+(x.value||x.id),
+      x.app==='contacts'?'Contacts app · '+x.name+' (Profile)'
+      :x.builtin?'Type Anytwo · '+x.name+' (type du noyau)':'Type Anytwo existant · '+x.name)));
     select.append(selectOption('page','Aucun type : importer en page'));
     const saved=S.typePrefs[t.key];
     select.value=saved&&[...select.options].some(x=>x.value===saved.choice)?saved.choice:'same';
@@ -449,15 +452,19 @@ function renderTypeDecisions(){
     const caption=document.createElement('span');twin.append(box,caption);
     const chosenName=()=>{
       if(select.value==='rename')return input.value.trim()||t.name;
-      const found=S.targetTypes.find(x=>'existing:'+x.id===select.value);
-      return found?found.name:t.name;
+      const found=S.targetTypes.find(x=>'existing:'+(x.value||x.id)===select.value);
+      return found?(found.type_name||found.name):t.name;
     };
     const hint=document.createElement('p');hint.className='type-map-hint';
     const describe=()=>{
       hidden(input,select.value!=='rename');
-      hidden(twin,select.value==='page');
+      const directory=S.targetTypes.find(x=>'existing:'+(x.value||x.id)===select.value&&x.collection_id);
+      // The Contacts app already has its collection: no second one to offer.
+      hidden(twin,select.value==='page'||!!directory);
       caption.textContent='Créer aussi la collection « '+chosenName()+' »';
-      hint.textContent=select.value==='page'
+      hint.textContent=directory
+        ?'The objects become '+(directory.type_name||'Profile')+' objects in the Contacts app, filed under « '+directory.collection_name+' ». The type keeps its columns; imported properties go on that collection.'
+        :select.value==='page'
         ?'Les objets de ce type naîtront en page, comme avant le miroir de types.'
         :select.value.startsWith('existing:')
         ?'Le type Anytwo choisi est réutilisé tel quel : ses colonnes ne changent pas, et les propriétés importées vont sur la collection du type.'
@@ -536,15 +543,18 @@ function plan(){
   // choisi, un type que l'espace avait déjà, ou pas de type du tout.
   for(const el of document.querySelectorAll('.type-decision')){
     const choice=el.querySelector('select').value;
-    const found=S.targetTypes.find(x=>'existing:'+x.id===choice);
+    const found=S.targetTypes.find(x=>'existing:'+(x.value||x.id)===choice);
     const decision={key:el.dataset.key,
       type_mode:['same','rename','page'].includes(choice)?choice:'existing',
       type_name:el.querySelector('.type-map-name').value.trim(),
-      type_id:found?.id||'',type_target_name:found?.name||'',
+      type_id:found?.id||'',type_target_name:found?.type_name||found?.name||'',
       // La case de la ligne : une collection portant le nom du type, à côté
       // du type lui-même. Le nom vient du type, jamais d'une saisie. Sans
       // type, il n'y a pas de nom : la case ne compte plus.
       type_collection:choice!=='page'&&!!el.querySelector('.type-map-collection input').checked};
+    // Contacts app: file the members into the app's own collection, always.
+    if(found?.collection_id)Object.assign(decision,{type_collection:true,collection_mode:'existing',
+      collection_id:found.collection_id,collection_name:found.collection_name});
     mappings.set(el.dataset.key,{...(mappings.get(el.dataset.key)||{}),...decision});
   }
   target.type_mappings=[...mappings.values()];

@@ -408,6 +408,50 @@ def with_builtin_types(rows):
                          if key not in known and name.casefold() not in known]
 
 
+# The Contacts mini app is not a type. Its root object is a hidden type row
+# named "Contacts" with no xKey, which is why it never reached the list. A
+# contact is a Profile filed under the app's "contact" collection, or under
+# one of its children ("person", "organization"), whose membership rolls up
+# to "contact". Those are the destinations offered here.
+CONTACT_COLLECTIONS = (('person', 1), ('organization', 2), ('contact', 0))
+
+
+def contact_destinations(port, space_id, types):
+    """Contacts app destinations for the type screen, or [] when absent.
+
+    Each row adopts the space's Profile type and files the objects into the
+    app's collection, so they show up in the Contacts directory. A space
+    without the app, or a collection list that cannot be read, gives [].
+    """
+    profile = next((row for row in types if str(row.get('key') or '').casefold() == 'profile'), None)
+    if not profile:
+        return []
+    sid = urllib.parse.quote(space_id, safe='')
+    try:
+        rows = unwrap_list(local_get(port, f'/v1/spaces/{sid}/collections', timeout=8), 'collections')
+    except (APIError, OSError, ValueError):
+        return []
+    found = {}
+    for row in rows:
+        xkey = str(row.get('xKey') or row.get('x_key') or '').casefold()
+        if xkey in dict(CONTACT_COLLECTIONS) and item_id(row):
+            found[xkey] = {'id': str(item_id(row)), 'name': item_name(row) or xkey}
+    if 'contact' not in found:
+        return []
+    directory = found['contact']['name']
+    result = []
+    for xkey, _order in sorted(CONTACT_COLLECTIONS, key=lambda pair: pair[1]):
+        if xkey not in found:
+            continue
+        collection = found[xkey]
+        label = directory if xkey == 'contact' else directory + ' · ' + collection['name']
+        result.append({'id': profile['id'], 'value': 'contacts:' + xkey, 'key': 'profile',
+                       'name': label, 'type_name': profile.get('name') or 'Profile',
+                       'app': 'contacts', 'collection_id': collection['id'],
+                       'collection_name': collection['name']})
+    return result
+
+
 @dataclass
 class Anytwo:
     port: int
@@ -439,7 +483,8 @@ class Anytwo:
             if not identifier or x.get('hidden') or xkey.lower() in SYSTEM_TARGET_TYPES:
                 continue
             result.append({'id': identifier, 'key': xkey, 'name': item_name(x) or xkey})
-        return sort_named(with_builtin_types(result))
+        rows = sort_named(with_builtin_types(result))
+        return rows + contact_destinations(self.port, space_id, rows)
 
     def collections(self, space_id):
         sid = urllib.parse.quote(space_id, safe='')
