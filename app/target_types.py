@@ -123,7 +123,19 @@ LAYOUT_GLYPHS = {'note': 'sticky-note', 'todo': 'list-checks', 'bookmark': 'book
 RESERVED_KEYS = {'any', 'spaceindex', 'type', 'collection', 'page', 'dataview', 'miniapp',
                  'bin', 'template', 'id', 'author', 'createdat', 'modifiedat', 'modifiedby',
                  'spaceid', 'task', 'wiki', 'person', 'contact', 'profile', 'bookmark',
-                 'meeting', 'journal', 'deal', 'crm', 'general', 'overview'}
+                 'meeting', 'journal', 'deal', 'crm', 'general', 'overview',
+                 # Collections the mini apps install (Tasks, Bookmarks, Contacts
+                 # and the people / CRM family). A type named "Area" used to
+                 # ask for the xKey "area" and collide with the Tasks app.
+                 'area', 'project', 'organization', 'bookmark_folder', 'general_chat',
+                 'meetings', 'investor', 'customer', 'partner', 'vendor', 'cofounder',
+                 'candidate', 'tasks', 'bookmarks', 'contacts'}
+
+# "xKey already in use by another type": the engine names the type that holds
+# it. The hashed candidates are derived from the source type key, so such a
+# type is this import's own, left by an earlier attempt or by a request whose
+# answer was lost, and it is reused instead of aborting the import.
+CONFLICT_TYPE_ID = re.compile(r"existingTypeId['\"]?\s*:\s*['\"]([^'\"]+)")
 
 # Un type n'a pas de sens pour ces objets : le client ne propose jamais de
 # bouton de création pour un fichier ou un objet système.
@@ -306,7 +318,43 @@ class TypeMirror:
                     last = exc
                     if exc.status not in (400, 409, 422):
                         raise
+                    reused = self.reuse_conflict(exc, xkey, name, key)
+                    if reused:
+                        return reused
+                    if exc.status == 409:
+                        # The xKey is taken: another icon will not free it.
+                        break
         raise last if last else APIError('Type creation failed.')
+
+    def reuse_conflict(self, exc, xkey, name, key):
+        """The type that already holds this xKey, when it is ours to reuse.
+
+        A hashed xKey is derived from the source type key, so whoever holds
+        it came from this import. A plain xKey is reused only when the type
+        holding it carries the same name; otherwise the next candidate is
+        tried.
+        """
+        text = str(exc)
+        if 'xkey_conflict' not in text and 'already in use' not in text:
+            return None
+        match = CONFLICT_TYPE_ID.search(text)
+        self._existing = None
+        index = self.existing()
+        found = None
+        if match:
+            found = index.get('id:' + match.group(1).casefold())
+        found = found or index.get('xkey:' + str(xkey).casefold())
+        hashed = xkey != xkey_slug(name or key)
+        if not found and match and hashed:
+            found = {'id': match.group(1), 'xkey': xkey, 'name': name}
+        if not found or not found.get('id'):
+            return None
+        if not hashed and str(found.get('name') or '').casefold() != str(name).casefold():
+            return None
+        self.warn('Type "' + str(name) + '" already existed in Anytwo (xKey ' + str(xkey)
+                  + '): reused instead of created again')
+        return {'id': str(found['id']), 'xkey': str(found.get('xkey') or xkey),
+                'name': str(found.get('name') or name), 'created': False, 'glyph': ''}
 
     def adopt(self, choice, label):
         """La ligne du type de destination que l'écran a désigné, sinon None.
@@ -355,7 +403,11 @@ class TypeMirror:
                 self.warn('Type Anytwo choisi introuvable pour « ' + label
                           + ' » : le type de la source est recréé')
         if found is None:
+            # The hashed candidate is looked up too: an earlier attempt may
+            # have created the type under it (the plain xKey being taken by
+            # an app collection such as "area").
             found = (self.existing().get('xkey:' + xkey_slug(label).casefold())
+                     or self.existing().get('xkey:' + xkey_slug(label, 'type:' + key).casefold())
                      or self.existing().get('name:' + label.casefold()))
         if found and found.get('id'):
             # « Adopté » ne vaut que pour le type que l'écran a désigné : un
