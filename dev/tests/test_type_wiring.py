@@ -31,9 +31,10 @@ class FakeMirror:
 
     instances = []
 
-    def __init__(self, api, sid, *, create_once=None, warn=None, enabled=True):
+    def __init__(self, api, sid, *, create_once=None, warn=None, enabled=True, decisions=None):
         self.api, self.sid, self.enabled = api, sid, bool(enabled)
         self.rows, self.calls, self.detail = {}, [], ''
+        self.decisions = dict(decisions or {})
         FakeMirror.instances.append(self)
 
     def state(self):
@@ -41,6 +42,12 @@ class FakeMirror:
 
     def ensure(self, key, name='', *, layout='', emoji=''):
         self.calls.append({'key': key, 'name': name, 'layout': layout, 'emoji': emoji})
+        # Le nom tient compte de la décision de l'écran, comme le vrai miroir.
+        choice = self.decisions.get(str(key)) or {}
+        if choice.get('mode') == 'rename' and choice.get('name'):
+            name = str(choice['name'])
+        elif choice.get('mode') == 'existing' and choice.get('target_name'):
+            name = str(choice['target_name'])
         row = {'id': 't-' + key, 'xkey': key + '_x', 'name': name, 'created': True,
                'glyph': 'list-checks', 'source_key': key, 'emoji': emoji}
         self.rows[key] = row
@@ -56,7 +63,7 @@ class FakeMirror:
                  'source_emoji': row['emoji']} for key, row in sorted(self.rows.items())]
 
 
-def run_import(mirror=FakeMirror, plan_extra=None):
+def run_import(mirror=FakeMirror, plan_extra=None, target_extra=None):
     item = {'id': 'a', 'name': 'Task', 'type': 'task'}
     collection = {'id': 'c', 'name': 'Tasks', 'type': 'collection'}
     inventory = {'all': [item, collection], 'objects': [item], 'collections': [collection],
@@ -66,7 +73,8 @@ def run_import(mirror=FakeMirror, plan_extra=None):
     plan = {'source_space': {'id': 'src', 'name': 'Source'},
             'selection': {'kind': 'collection', 'collection_id': 'c'},
             'target': {'space_mode': 'create', 'space_name': 'Destination',
-                       'collection_mode': 'create', 'collection_name': 'Tasks'},
+                       'collection_mode': 'create', 'collection_name': 'Tasks',
+                       **(target_extra or {})},
             'mode': 'simple', 'files': False, 'follow_links': False, **(plan_extra or {})}
     columns = {}
 
@@ -180,6 +188,45 @@ class TypeWiringTests(unittest.TestCase):
         self.assertEqual(engine.property_owner['a'], 'tasks')
         self.assertEqual({call.args[2] for call in handles['add_column'].call_args_list},
                          {'tasks'})
+
+    # --- ce que l'écran a décidé, type par type -----------------------------
+    def test_the_template_is_named_after_the_type_as_it_is_born(self):
+        # Le client montre le nom du template derrière le bouton de création :
+        # « Violet » ne dit rien du type, « Tarefa » si.
+        _, engine, handles = run_import(target_extra={'type_mappings': [
+            {'key': 'task', 'type_mode': 'rename', 'type_name': 'Tarefa'}]})
+        self.assertEqual(handles['create_template'].call_args.args[2], 'Tarefa')
+        self.assertEqual(engine.results['tpl']['name'], 'Tarefa')
+
+    def test_a_second_template_of_one_type_stays_distinguishable(self):
+        engine = Engine.__new__(Engine)
+        engine.plan = {'target': {'type_mappings': [
+            {'key': 'task', 'type_mode': 'rename', 'type_name': 'Tarefa'}]}}
+        engine.template_labels, engine.type_names, engine.types = {}, {'task': 'Tâches'}, None
+        self.assertEqual(engine.template_label('task', 'Violet'), 'Tarefa')
+        self.assertEqual(engine.template_label('task', 'Bleu'), 'Tarefa · Bleu')
+
+    def test_the_box_on_a_type_row_also_creates_its_collection(self):
+        report, engine, handles = run_import(target_extra={'type_mappings': [
+            {'key': 'task', 'type_mode': 'same', 'type_collection': True}]})
+        # Le type garde ses colonnes ; la collection demandée naît quand même,
+        # sous le nom du type, et l'objet y entre.
+        self.assertEqual(engine.property_owner['a'], 'type:t-task')
+        self.assertIn('Tâches', report['created']['collections'])
+        self.assertIn('type:task', engine.col_cache)
+        self.assertIn(engine.col_cache['type:task'], engine.memberships['a'])
+
+    def test_the_collection_of_an_adopted_type_takes_the_name_of_that_type(self):
+        report, _, _ = run_import(target_extra={'type_mappings': [
+            {'key': 'task', 'type_mode': 'existing', 'type_id': 't-native',
+             'type_target_name': 'Task', 'type_collection': True}]})
+        self.assertIn('Task', report['created']['collections'])
+
+    def test_an_unticked_row_creates_no_collection_for_the_type(self):
+        report, engine, _ = run_import(target_extra={'type_mappings': [
+            {'key': 'task', 'type_mode': 'same'}]})
+        self.assertNotIn('type:task', engine.col_cache)
+        self.assertEqual(report['created']['collections'], ['Tasks'])
 
     def test_the_resume_fingerprint_carries_the_type(self):
         request = ResumeSupport.page_creation_request(object(), 'Task', ['tasks'], type_key='t-task')
