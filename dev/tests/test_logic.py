@@ -97,6 +97,22 @@ class LogicTests(unittest.TestCase):
         plan['target']['type_mappings']=[]
         self.assertIn('TYPE « Pages » → type Anytwo « Pages »','\n'.join(simulate(FakeSource(),inv,plan)))
 
+    def test_the_box_on_a_type_announces_its_collection(self):
+        inv=build_inventory(FakeSource(),'s')
+        plan={'source_space':{'id':'s','name':'Source'},'selection':{'kind':'space'},
+              'target':{'space_mode':'create','space_name':'Destination',
+                        'type_mappings':[{'key':'page','type_mode':'same','type_collection':True}]},
+              'follow_links':False,'files':False}
+        self.assertIn('collection « Pages » créée à côté du type',
+                      '\n'.join(simulate(FakeSource(),inv,plan)))
+        # Le nom suit le type, pas la source : renommé, adopté, peu importe.
+        plan['target']['type_mappings']=[{'key':'page','type_mode':'rename','type_name':'Notes',
+                                          'type_collection':True}]
+        self.assertIn('collection « Notes » créée à côté du type',
+                      '\n'.join(simulate(FakeSource(),inv,plan)))
+        plan['target']['type_mappings']=[{'key':'page','type_mode':'same'}]
+        self.assertNotIn('créée à côté du type','\n'.join(simulate(FakeSource(),inv,plan)))
+
     def test_an_incomplete_type_choice_stops_the_dry_run(self):
         inv=build_inventory(FakeSource(),'s')
         plan={'source_space':{'id':'s','name':'Source'},'selection':{'kind':'space'},
