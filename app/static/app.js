@@ -547,8 +547,9 @@ function plan(){
       type_name:el.querySelector('.type-map-name').value.trim(),
       type_id:found?.id||'',type_target_name:found?.name||'',
       // La case de la ligne : une collection portant le nom du type, à côté
-      // du type lui-même. Le nom vient du type, jamais d'une saisie.
-      type_collection:!!el.querySelector('.type-map-collection input').checked};
+      // du type lui-même. Le nom vient du type, jamais d'une saisie. Sans
+      // type, il n'y a pas de nom : la case ne compte plus.
+      type_collection:choice!=='page'&&!!el.querySelector('.type-map-collection input').checked};
     mappings.set(el.dataset.key,{...(mappings.get(el.dataset.key)||{}),...decision});
   }
   target.type_mappings=[...mappings.values()];

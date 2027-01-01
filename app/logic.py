@@ -151,10 +151,10 @@ def type_decision_notes(inventory, target, keys):
         row = decisions.get(typ['key'], {})
         mode = check_type_decision(row, typ['name'])
         count = len(typ['items'])
+        label = typ['name']
         if mode == 'page':
             yield f'TYPE « {typ["name"]} » → aucun type Anytwo : les objets naissent en page ({count} objet(s)).'
-            continue
-        if mode == 'existing':
+        elif mode == 'existing':
             target_name = str(row.get('type_target_name') or row.get('type_id') or '')
             label = target_name
             yield f'TYPE « {typ["name"]} » → type Anytwo existant « {target_name} » ({count} objet(s)) ; ses colonnes restent inchangées.'
