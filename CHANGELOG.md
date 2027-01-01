@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.3 — 2027-01-01 — Import start fix, Bookmarks app, apps shown automatically
+
+- **The import no longer stops before it starts.** Keeping one template per type dropped the extra Anytype templates from the object list but left them among the documents read. The next pass looked one of them up and the whole import stopped on a bare `KeyError` with an object id, before any space, template or object was created. Dropped templates now leave both lists.
+- **Templates before objects, for real.** With that fixed, each created type's template (the Anytype default reproduced, or a blank one named after the type) is created before the first object again.
+- **Bookmarks follow the type list.** Bookmark objects skipped the type choice and became Page unless the hidden *native bookmarks* option was on. *Mini app · Bookmarks* now makes them Anytwo bookmarks with their URL, whatever that option says. A new type or Page chosen on the row is honoured too.
+- **Contacts is a mini app, and Areas is offered.** The list shows *Mini app · Tasks*, *Mini app · Bookmarks* and *Mini app · Contacts*, then the *Areas*, *Projects*, *People* and *Organisations* collections.
+- **No collection prompt for a type or a collection.** Importing only some types, a collection or some objects no longer asks for a destination collection. The type row decides where the objects go, and its *Also create the collection* box adds one. A source collection keeps its own name. Nothing else creates a collection per type behind your back.
+- **Nothing to switch on by hand.** Before any template or object, the import sets up the Tasks, Bookmarks, Contacts and Collections mini apps, shows Tasks, Bookmarks and Contacts in the sidebar, and un-hides the Areas, Projects, People, Organisations and Contacts collections. This works in an existing space and in one the import creates. *Dual navigation* (Settings ▸ Experimental) is still yours to turn on.
+
 ## 0.12.2 — 2027-01-01 — Mini apps, one template per type, Page, conflict fix
 
 - **No more stop on `type.xkey_conflict`.** The Tasks app owns the xKey `area`, so a source type named *Área* fell back to a hashed xKey that an earlier attempt had already created, and the whole import stopped. The importer now reuses the type that holds the xKey, and the xKeys of the mini app collections are reserved.

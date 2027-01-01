@@ -337,9 +337,10 @@ function renderTarget({skipCollectionRefresh=false}={}){
   $('links-option').disabled=wholeSpace;
   hidden($('links-option').closest('label'),wholeSpace);
   hidden('empty-target',selected);hidden('configured-target',!selected);
-  const requiredForObjects=S.selection.kind==='objects' && mappedTypes().length>0;
-  hidden('collection-settings',!selected||!['collection','objects'].includes(S.selection.kind)||requiredForObjects);
-  hidden('type-settings',!selected||!['types','objects'].includes(S.selection.kind)||!mappedTypes().length);
+  // The old per-type collection chooser and the destination collection are
+  // gone: the type rows (CORRESPONDENCE) decide, with their collection box.
+  hidden('collection-settings',true);
+  hidden('type-settings',true);
   renderTypeDecisions();
   const hint=$('type-settings').querySelector('.field-hint');
   hint.textContent= S.selection.kind==='objects'
@@ -427,7 +428,7 @@ function renderTypeDecisions(){
   hidden('type-decision-settings',!types.length);
   if(types.length&&!$('destination-space').value.startsWith('existing:')){
     const note=document.createElement('p');note.className='field-hint';
-    note.textContent='Destination space to be created: the core types and the mini apps (Tasks, Bookmarks, Contacts) are offered, since the import sets them up first. A type created under a name the space already has is reused instead of duplicated.';
+    note.textContent='Destination space to be created: the core types, the mini apps (Tasks, Bookmarks, Contacts) and their collections (Areas, Projects, People, Organisations) are offered, since the import sets them up and shows them first. A type created under a name the space already has is reused instead of duplicated.';
     panel.append(note);
   }
   // Why an expected destination is missing (the Contacts app, typically):
@@ -456,7 +457,8 @@ function renderTypeDecisions(){
     // (Projects, People, Organisations): the import sets the apps up in the
     // destination, so they are offered for a space still to be created too.
     S.targetTypes.forEach(x=>select.append(selectOption('existing:'+(x.value||x.id),
-      x.app&&x.collection_xkey?'Collection · '+x.name+' ('+x.type_name+')'
+      x.miniapp?'Mini app · '+x.name+' ('+x.type_name+')'
+      :x.app&&x.collection_xkey?'Collection · '+x.name+' ('+x.type_name+')'
       :x.app?'Mini app · '+x.name+' ('+x.type_name+')'
       :x.builtin?'Anytwo core type · '+x.name:'Existing Anytwo type · '+x.name)));
     select.append(selectOption('page','Anytwo Page type (the default for new pages)'));
@@ -499,7 +501,10 @@ function saveTypeMappings(){
   }
 }
 function renderTypeMappings(){
-  const panel=$('type-mappings');panel.replaceChildren();
+  // No collection is asked for per type any more: the type row decides where
+  // the objects go, and its "Also create the collection" box adds one.
+  const panel=$('type-mappings');if(!panel)return;panel.replaceChildren();hidden(panel,true);
+  return;
   if(!['types','objects'].includes(S.selection.kind))return;
   for(const t of mappedTypes()){
     const row=document.createElement('div');row.className='type-map';row.dataset.key=t.key;
@@ -529,17 +534,15 @@ function renderTypeMappings(){
   }
 }
 function updateCollectionDestination(){
-  hidden('custom-collection-wrapper',$('destination-collection').value!=='__create__');
-  hidden('collection-chooser',S.selection.kind==='objects'&&!$('import-into-collection').checked);
-  hidden('collection-settings',!['collection','objects'].includes(S.selection.kind) ||
-    (S.selection.kind==='objects' && mappedTypes().length>0));
+  // A selected source collection is recreated under its own name, and a type
+  // gets a collection only from the box on its row: nothing to choose here.
+  hidden('collection-settings',true);
 }
 function plan(){
   const src=activeSource(),spaceValue=$('destination-space').value;
   const spaceRow=S.targetSpaces.find(x=>'existing:'+x.id===spaceValue);
   const spaceName=spaceRow?.name||(spaceValue==='__create_same__'?src.name:$('custom-space').value.trim());
-  const shouldHaveCollection=S.selection.kind==='collection'||
-    (S.selection.kind==='objects'&&mappedTypes().length===0&&$('import-into-collection').checked);
+  const shouldHaveCollection=false;
   const target={space_mode:spaceRow?'existing':'create',space_id:spaceRow?.id||null,space_name:spaceName,collection_mode:'none',collection_name:'',type_mappings:[]};
   if(shouldHaveCollection){
     const choice=$('destination-collection').value;
@@ -665,7 +668,7 @@ async function startImport(){
   if(p.target.collection_mode==='create'&&!p.target.collection_name)return toast('Enter the collection name.');
   if(p.target.type_mappings.some(t=>t.collection_mode==='create'&&!t.collection_name))return toast('Enter each collection name.');
   if(p.target.type_mappings.some(t=>t.type_mode==='rename'&&!t.type_name))return toast('Give the name of each new type.');
-  const confirmText='Import into Anytwo?\n\nBefore you go on, in Anytwo:\n• Settings ▸ Experimental: Dual navigation is ON.\n• Mini Apps: Tasks, Bookmarks and Contacts are shown.\n• Collections: Organisations, People and Projects are shown.\nThe import sets these apps up in the space itself; showing them is done in the app.\n\nSpaces, collections, properties and objects will be created or completed. There is no automatic rollback.\n\nStart with a test space.';
+  const confirmText='Import into Anytwo?\n\nBefore you go on, in Anytwo:\n• Settings ▸ Experimental: Dual navigation is ON.\nThe import sets up and shows the Tasks, Bookmarks and Contacts mini apps and the Areas, Projects, People, Organisations and Contacts collections itself, before any template or object.\n\nSpaces, collections, properties and objects will be created or completed. There is no automatic rollback.\n\nStart with a test space.';
   if(!window.confirm(confirmText))return;
   if($('technical-log'))$('technical-log').open=true;
   hidden('log-overlay',false);hidden('import-report',true);if($('report-resume'))hidden('report-resume',true);hidden('export-report',true);

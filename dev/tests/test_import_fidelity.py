@@ -768,7 +768,8 @@ class NativeBookmarkTests(unittest.TestCase):
     def test_an_existing_bookmark_type_is_used_as_is(self):
         engine = self.engine({'xkey:bookmark': {'id': 'type-bookmark'}})
         with patch('migration.target_write') as setup:
-            self.assertEqual(engine.bookmark_type(), 'bookmark')
+            # The id, not the xKey: the space's routes resolve a type by id.
+            self.assertEqual(engine.bookmark_type(), 'type-bookmark')
         setup.assert_not_called()
 
     def test_a_space_without_the_module_is_asked_to_install_it_once(self):
@@ -783,8 +784,8 @@ class NativeBookmarkTests(unittest.TestCase):
         engine = self.engine({})
         engine.types = SimpleNamespace(existing=lambda: state['types'], _existing=None)
         with patch('migration.target_write', side_effect=install) as setup:
-            self.assertEqual(engine.bookmark_type(), 'bookmark')
-            self.assertEqual(engine.bookmark_type(), 'bookmark')
+            self.assertEqual(engine.bookmark_type(), 'type-bookmark')
+            self.assertEqual(engine.bookmark_type(), 'type-bookmark')
         self.assertEqual(setup.call_count, 1)
 
     def test_a_destination_that_refuses_keeps_the_titled_link(self):
@@ -803,6 +804,13 @@ class NativeBookmarkTests(unittest.TestCase):
         with patch('migration.target_write') as setup:
             self.assertIsNone(engine.bookmark_type())
         setup.assert_not_called()
+
+    def test_the_bookmarks_app_chosen_on_the_type_row_wins_over_the_option(self):
+        # "Mini app · Bookmarks" on the type row: the objects are bookmarks
+        # even with the native bookmark option off (its default).
+        engine = self.engine({'xkey:bookmark': {'id': 'type-bookmark'}}, native_bookmarks=False)
+        self.assertIsNone(engine.bookmark_type())
+        self.assertEqual(engine.bookmark_type(force=True), 'type-bookmark')
 
 
 class FidelityEnglishTests(unittest.TestCase):

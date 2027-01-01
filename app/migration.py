@@ -29,7 +29,7 @@ import re
 import unicodedata
 from urllib.parse import quote, unquote, urlparse, parse_qs
 
-from api_clients import APIError, FileUnavailable, anytype_download, anytype_property_definitions, app_collection_ids, ensure_apps
+from api_clients import APIError, FileUnavailable, anytype_download, anytype_property_definitions, app_collection_ids, ensure_apps, show_apps
 from anytwo_backend import (
                          create_space, create_collection, create_object, list_columns,
                          add_column, set_column_value, set_markdown, append_markdown,
@@ -1701,7 +1701,11 @@ class Engine(ResumeSupport):
         quand la réponse du serveur ne porte pas d'identifiant.
         """
         key=str(key or 'page')
-        if bookmark or self.mirror_state()!='ok':
+        # A bookmark follows the type row of the screen like any other object
+        # (Mini app · Bookmarks, a new type, Page). Only an import planned
+        # without a decision for its type keeps the old page-with-a-link.
+        decided=bool(self.type_mapping(key).get('type_mode'))
+        if (bookmark and not decided) or self.mirror_state()!='ok':
             return 'page'
         try:
             row=self.types.ensure(key, name or self.type_names.get(key) or key,
@@ -1713,7 +1717,7 @@ class Engine(ResumeSupport):
         row=row or {}
         return str(row.get('id') or '') or str(row.get('xkey') or '') or 'page'
 
-    def bookmark_type(self):
+    def bookmark_type(self, force=False):
         """The native bookmark type of the destination, installed on demand.
 
         A source bookmark IS a bookmark: the destination draws its card from
@@ -1725,7 +1729,8 @@ class Engine(ResumeSupport):
         if self._bookmark_type is not None:
             return self._bookmark_type or None
         self._bookmark_type = ''
-        if not self.plan.get('native_bookmarks', True) or self.types is None:
+        if self.types is None or not (force or self.plan.get('native_bookmarks', True)):
+            self._bookmark_type = None
             return None
         try:
             native = self.types.existing().get('xkey:bookmark')
@@ -2341,7 +2346,7 @@ class Engine(ResumeSupport):
                     if spec.get('format') == 'date':
                         spec['_requires_datetime'] = any(
                             date_has_time(source_value(doc, spec['key'])) or date_has_time(source_value(doc, spec['name']))
-                            for oid, doc in docs.items() if entries[oid].get('type') == key)
+                            for oid, doc in docs.items() if (entries.get(oid) or {}).get('type') == key)
                 if not defs and detail.get('property_definitions') is None:
                     yield self.emit('message', message=f'! Incomplete schema for type “{typ["name"]}”: columns without a value may be missing.')
             except APIError as exc:
@@ -2371,6 +2376,18 @@ class Engine(ResumeSupport):
             if installed:
                 yield self.emit('message',message='Mini apps set up in the destination: '+', '.join(installed)+'.')
             for note in app_notes:
+                self.type_warnings.add(note)
+                yield self.emit('message',message='! '+note)
+            # Shown, not only installed: the apps in the sidebar and their
+            # collections (Areas, Projects, People, Organisations, Contacts)
+            # visible, so nothing has to be switched on by hand.
+            try:
+                shown, show_notes = show_apps(self.target, self.dest_sid)
+            except (APIError, OSError, ValueError) as exc:
+                shown, show_notes = [], ['Mini apps not shown in the sidebar: '+str(exc)]
+            if shown:
+                yield self.emit('message',message='Shown in the destination: '+', '.join(shown)+'.')
+            for note in show_notes:
                 self.type_warnings.add(note)
                 yield self.emit('message',message='! '+note)
         try: self.app_collections=app_collection_ids(self.target,self.dest_sid)
@@ -2475,9 +2492,6 @@ class Engine(ResumeSupport):
                 # l'objet est rangé.
                 type_col=self.type_column(typkey,(typ or {}).get('name') or typkey,force=True)
                 if type_col and type_col not in cols: cols.append(type_col)
-            elif not cols and plan['selection']['kind'] in ('types','objects'):
-                type_col=self.type_column(typkey,(typ or {}).get('name') or typkey)
-                if type_col and type_col not in cols: cols.append(type_col)
             # La collection demandée sur la ligne du type naît quoi qu'il
             # arrive : le type porte ses colonnes, sa collection porte ses
             # membres, et l'écran a coché les deux.
@@ -2491,7 +2505,12 @@ class Engine(ResumeSupport):
             cols=[x for x in cols if x]
             member_cols[oid]=cols
             if bookmark and not template:
-                native=self.bookmark_type()
+                # The Bookmarks mini app chosen on the type row, or the native
+                # bookmark option: the object IS a bookmark, its URL a value.
+                row=self.mirror_row(typkey)
+                to_app=str(row.get('xkey') or '').casefold()=='bookmark' or \
+                    str(self.type_mapping(typkey).get('type_id') or '').casefold()=='bookmark'
+                native=self.bookmark_type(force=to_app) if (to_app or not self.type_mapping(typkey).get('type_mode')) else None
                 if native:
                     type_xkey=native
                     self.native_bookmarks.add(oid)
@@ -2600,8 +2619,8 @@ class Engine(ResumeSupport):
                 # Define empty fields once for each actual property owner.
         # Second pass: properties, links, files and content. Content failures must not be hidden.
         for oid,doc in docs.items():
-            r = self.results[oid]
-            if not r['target_id']: continue
+            r = self.results.get(oid)
+            if not r or not r['target_id']: continue
             if oid in self._skip:
                 continue
             if oid in self.collection_documents:

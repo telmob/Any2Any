@@ -125,6 +125,11 @@ class Templates:
             self.rows[oid] = {**row, 'template_for':key}
             docs[oid] = doc
         self.keep_one_per_type(entries, reasons)
+        # A dropped template leaves the documents too: every later pass walks
+        # the documents and looks each one up among the entries. Left behind,
+        # one dropped template stopped the import with a bare KeyError.
+        for oid in self.dropped:
+            docs.pop(oid, None)
         for oid, row in self.rows.items():
             doc = docs[oid]
             key = row['template_for']

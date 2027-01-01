@@ -29,7 +29,7 @@ Import options are fixed to sensible defaults: every fidelity option is on, exce
 ## Before you import
 
 1. In Anytwo, open **Settings ▸ Experimental** and turn on **Dual navigation**.
-2. In the space you will import into, show the **Tasks**, **Bookmarks** and **Contacts** mini apps, and the **Organisations**, **People** and **Projects** collections. The import sets these apps up itself when the space lacks them; showing them in the sidebar is done in the app.
+2. That is all. The import sets up and shows the **Tasks**, **Bookmarks** and **Contacts** mini apps and the **Areas**, **Projects**, **People**, **Organisations** and **Contacts** collections itself, in an existing space or in the one it creates, before any template or object. You do not need to create the space first.
 
 ## Getting started
 

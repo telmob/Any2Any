@@ -38,8 +38,7 @@ class LogicTests(unittest.TestCase):
                         'type_mappings':[{'key':'page','collection_mode':'none'}]},
               'follow_links':False,'files':False}
         log='\n'.join(simulate(FakeSource(), inv,plan))
-        self.assertIn('TYPE : Pages — 3 objets',log)
-        self.assertIn('sans collection',log)
+        self.assertIn('TYPE: Pages — 3 object(s).',log)
         self.assertIn('3 object(s)',log)
 
     def test_custom_fields_require_collection(self):
@@ -59,12 +58,13 @@ class LogicTests(unittest.TestCase):
               'target':{'space_mode':'create','space_name':'Destination',
                         'type_mappings':[{'key':'page','collection_mode':'none'}]},
               'follow_links':False,'files':False}
-        with self.assertRaisesRegex(APIError,'must be imported into a collection'):
-            list(simulate(WithProps(),inv,plan))
-        plan['target']['type_mappings']=[{'key':'page','collection_mode':'create','collection_name':'Pages'}]
-        self.assertIn('nouvelle collection « Pages »','\n'.join(simulate(WithProps(),inv,plan)))
+        # Properties live on the type now: no collection is demanded, and a
+        # plan without any type row is accepted too.
+        self.assertIn('TYPE: Pages','\n'.join(simulate(WithProps(),inv,plan)))
+        plan['target']['type_mappings']=[]
+        self.assertIn('TYPE: Pages','\n'.join(simulate(WithProps(),inv,plan)))
 
-    def test_individual_with_props_requires_type_mapping(self):
+    def test_individual_objects_need_no_collection(self):
         class WithProps(FakeSource):
             def types(self,sid):
                 return [{'id':'type-page','key':'page','name':'Pages',
@@ -74,10 +74,7 @@ class LogicTests(unittest.TestCase):
               'selection':{'kind':'objects','ids':['a']},
               'target':{'space_mode':'create','space_name':'Destination'},
               'follow_links':False,'files':False}
-        with self.assertRaisesRegex(APIError,'is required'):
-            list(simulate(WithProps(),inv,plan))
-        plan['target']['type_mappings']=[{'key':'page','collection_mode':'create','collection_name':'Pages personnalisées'}]
-        self.assertIn('Pages personnalisées','\n'.join(simulate(WithProps(),inv,plan)))
+        self.assertIn('1 item(s) selected individually','\n'.join(simulate(WithProps(),inv,plan)))
 
     def test_each_type_announces_the_destination_chosen_for_it(self):
         inv=build_inventory(FakeSource(),'s')

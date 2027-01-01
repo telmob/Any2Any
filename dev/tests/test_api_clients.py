@@ -59,7 +59,7 @@ class APIClientsTests(unittest.TestCase):
         # The space's own type, Profile, and the mini app rows the import sets up.
         self.assertIn('Livre',names)
         self.assertIn('Profile',names)
-        for label in ('Tasks','Projects','Bookmarks','Contacts','People','Organisations'):
+        for label in ('Tasks','Bookmarks','Contacts','Areas','Projects','People','Organisations'):
             self.assertIn(label,names)
         # Task and Bookmark come through their apps only, never twice.
         self.assertEqual([x['value'] for x in rows if x['key']=='task'],['app:tasks'])
@@ -72,10 +72,13 @@ class APIClientsTests(unittest.TestCase):
         rows=destination_rows([])
         apps=[x for x in rows if x.get('app')]
         self.assertEqual([x['name'] for x in apps],
-                         ['Tasks','Projects','Bookmarks','Contacts','People','Organisations'])
+                         ['Tasks','Bookmarks','Contacts','Areas','Projects','People','Organisations'])
+        # Tasks, Bookmarks and Contacts are the mini apps themselves; the rest
+        # are their collections.
+        self.assertEqual([x['name'] for x in apps if x.get('miniapp')],['Tasks','Bookmarks','Contacts'])
         # Without a space, an app collection is known by its xKey only.
         self.assertEqual({x['collection_xkey'] for x in apps if x.get('collection_xkey')},
-                         {'project','contact','person','organization'})
+                         {'area','project','contact','person','organization'})
         self.assertEqual({x['collection_id'] for x in apps if x.get('collection_xkey')},{''})
 
     def test_a_space_that_already_names_its_task_type_is_not_doubled(self):
@@ -104,11 +107,40 @@ class APIClientsTests(unittest.TestCase):
             installed,notes=ensure_apps(Anytwo(self.port),'d5')
         finally:
             api_clients.target_write=original
-        # d5 already has contact, person and organization: only Tasks and
-        # Bookmarks are set up, and the Contacts app is not asked again.
-        self.assertEqual(installed,['tasks','bookmarks'])
-        self.assertEqual([path for path,_ in calls],['/catalog/tasks/setup','/catalog/bookmarks/setup'])
+        # d5 already has contact, person and organization: Tasks, Bookmarks
+        # and the Collections app are set up, the Contacts app is not asked again.
+        self.assertEqual(installed,['tasks','bookmarks','collections'])
+        self.assertEqual([path for path,_ in calls],
+                         ['/catalog/tasks/setup','/catalog/bookmarks/setup','/catalog/collections/setup'])
         self.assertEqual(calls[0][1],{'spaceId':'d5'})
+        self.assertEqual(notes,[])
+
+    def test_the_mini_apps_and_their_collections_are_shown(self):
+        import api_clients
+        roots=[{'id':'r-tasks','miniapp':{'bundle':'system:tasks/v1','pos':'PPPP'}},
+               {'id':'r-book','miniapp':{'bundle':'system:bookmarks/v1','hidden':True}},
+               {'id':'r-cont','miniapp':{'bundle':'system:contacts/v1'}}]
+        cols=[{'id':'c-area','xKey':'area','name':'Areas','hidden':True},
+              {'id':'c-proj','xKey':'project','name':'Projects'},
+              {'id':'c-own','xKey':'livres','name':'Livres','hidden':True}]
+        def fake_get(port,path,**kw):
+            return {'records':roots} if path.endswith('/objects/query') else {'collections':cols}
+        calls=[]
+        original=(api_clients.local_get,api_clients.target_write)
+        api_clients.local_get=fake_get
+        api_clients.target_write=lambda api,path,body,**kw:calls.append((path,body,kw.get('method','POST'))) or {}
+        try:
+            shown,notes=api_clients.show_apps(Anytwo(self.port),'s1')
+        finally:
+            api_clients.local_get,api_clients.target_write=original
+        # Tasks is already placed: untouched. Bookmarks is un-hidden and placed,
+        # Contacts placed after it. Only the app collection is un-hidden.
+        self.assertEqual(shown,['Bookmarks','Contacts','Areas'])
+        self.assertEqual(calls[0],('/spaces/s1/properties/r-book/set/miniapp',
+                                   {'patch':{'hidden':False,'pos':'PPPPV'}},'POST'))
+        self.assertEqual(calls[1][1],{'patch':{'pos':'PPPPVV'}})
+        self.assertEqual(calls[2],('/spaces/s1/collections/c-area',{'hidden':False},'PATCH'))
+        self.assertEqual(len(calls),3)
         self.assertEqual(notes,[])
 
 if __name__=='__main__':unittest.main()

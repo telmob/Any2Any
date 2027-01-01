@@ -487,17 +487,23 @@ def contact_destinations(port, space_id, types):
 # under the "project" collection.
 APP_DESTINATIONS = (
     ('app:tasks', 'tasks', 'Tasks', 'task', 'Task', None),
-    ('app:projects', 'tasks', 'Projects', 'page', 'Page', 'project'),
     ('app:bookmarks', 'bookmarks', 'Bookmarks', 'bookmark', 'Bookmark', None),
     ('app:contacts', 'contacts', 'Contacts', 'profile', 'Profile', 'contact'),
+    ('app:areas', 'tasks', 'Areas', 'page', 'Page', 'area'),
+    ('app:projects', 'tasks', 'Projects', 'page', 'Page', 'project'),
     ('app:people', 'contacts', 'People', 'profile', 'Profile', 'person'),
     ('app:organisations', 'contacts', 'Organisations', 'profile', 'Profile', 'organization'),
 )
 
+# The rows the screen labels "Mini app": the app itself, not one of its
+# collections. Contacts is the Contacts app, whose root collection is
+# "contact"; Areas, Projects, People and Organisations are collections.
+MINIAPP_ROWS = {'app:tasks', 'app:bookmarks', 'app:contacts'}
+
 # Catalog usecases set up in every destination, in this order. "people"
 # brings the Profile type and the People / Organisations collections,
 # "contact" the Contacts collection and "contacts" the Contacts mini app.
-APP_USECASES = ('tasks', 'bookmarks', 'people', 'contact', 'contacts')
+APP_USECASES = ('tasks', 'bookmarks', 'people', 'contact', 'contacts', 'collections')
 
 # A usecase is already there when the space lists these collection xKeys.
 APP_MARKERS = {'tasks': ('project', 'area'), 'bookmarks': ('bookmark_folder',),
@@ -530,7 +536,8 @@ def app_destinations(types, collections=None):
     for value, app, label, tkey, tname, cxkey in APP_DESTINATIONS:
         listed = by_key.get(tkey) or {}
         row = {'value': value, 'id': str(listed.get('id') or tkey), 'key': tkey,
-               'name': label, 'type_name': str(listed.get('name') or tname), 'app': app}
+               'name': label, 'type_name': str(listed.get('name') or tname), 'app': app,
+               'miniapp': value in MINIAPP_ROWS}
         if cxkey:
             found = index.get(cxkey) or {}
             row.update({'collection_xkey': cxkey, 'collection_id': found.get('id', ''),
@@ -577,6 +584,83 @@ def ensure_apps(api, sid, usecases=APP_USECASES):
                 continue
             notes.append('Mini app "' + usecase + '" not set up in the destination: ' + str(exc))
     return installed, notes
+
+
+# Installed is not shown. The sidebar draws an app from the `miniapp` values
+# of its root (`hidden`, and `pos`, the lexid position the client allocates);
+# the Collections app lists the collections that are not hidden.
+SHOWN_APP_BUNDLES = (('system:tasks/v1', 'Tasks'), ('system:bookmarks/v1', 'Bookmarks'),
+                     ('system:contacts/v1', 'Contacts'))
+SHOWN_COLLECTIONS = ('area', 'project', 'person', 'organization', 'contact')
+
+
+def _after(position):
+    """A lexid that sorts after `position` (the last app of the sidebar)."""
+    return (position or 'P') + 'V'
+
+
+def show_apps(api, sid):
+    """Show Tasks, Bookmarks and Contacts in the sidebar, and the app
+    collections (Areas, Projects, People, Organisations, Contacts).
+
+    Returns (shown, notes). Nothing already visible is touched: a root with a
+    position keeps it, a visible collection is left alone. A refusal is a
+    note in the report, never the end of the import.
+    """
+    space = f'/spaces/{_segment(sid)}'
+    shown, notes = [], []
+    try:
+        roots = unwrap_list(local_get(api.port, f'/v1{space}/objects/query', method='POST',
+                                      body={'filter': {'any.collections': 'miniapp'}, 'limit': 200},
+                                      timeout=15), 'records')
+    except (APIError, OSError, ValueError) as exc:
+        roots = []
+        notes.append('Mini apps not shown in the sidebar: their roots could not be read (' + str(exc) + ')')
+    by_bundle = {}
+    last = ''
+    for row in roots:
+        values = row.get('miniapp') if isinstance(row.get('miniapp'), dict) else {}
+        if values.get('bundle'):
+            by_bundle.setdefault(str(values['bundle']), (row, values))
+        if values.get('pos') and str(values['pos']) > last:
+            last = str(values['pos'])
+    for bundle, label in SHOWN_APP_BUNDLES:
+        found = by_bundle.get(bundle)
+        if not found:
+            if roots:
+                notes.append('Mini app ' + label + ' not found in the destination: not shown in the sidebar')
+            continue
+        row, values = found
+        patch = {}
+        if values.get('hidden') is True:
+            patch['hidden'] = False
+        if not values.get('pos'):
+            last = _after(last)
+            patch['pos'] = last
+        if not patch:
+            continue
+        try:
+            target_write(api, f'{space}/properties/{_segment(str(item_id(row)))}/set/miniapp',
+                         {'patch': patch})
+            shown.append(label)
+        except APIError as exc:
+            notes.append('Mini app ' + label + ' not shown in the sidebar: ' + str(exc))
+    try:
+        rows = unwrap_list(local_get(api.port, f'/v1{space}/collections', timeout=15), 'collections')
+    except (APIError, OSError, ValueError) as exc:
+        rows = []
+        notes.append('App collections not shown: the collections could not be read (' + str(exc) + ')')
+    for row in rows:
+        xkey = str(row.get('xKey') or row.get('x_key') or '').casefold()
+        if xkey not in SHOWN_COLLECTIONS or row.get('hidden') is not True or not item_id(row):
+            continue
+        try:
+            target_write(api, f'{space}/collections/{_segment(str(item_id(row)))}',
+                         {'hidden': False}, method='PATCH')
+            shown.append(item_name(row) or xkey)
+        except APIError as exc:
+            notes.append('Collection ' + (item_name(row) or xkey) + ' not shown: ' + str(exc))
+    return shown, notes
 
 
 def app_collection_ids(api, sid):

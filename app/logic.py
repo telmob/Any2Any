@@ -358,7 +358,7 @@ def simulate(anytype, inventory, plan):
         cid = selection.get('collection_id')
         collection = next((x for x in inventory['collections'] if x['id'] == cid), None)
         if not collection:
-            raise APIError('Collection source introuvable : rechargez la liste.')
+            raise APIError('Source collection not found: reload the list.')
         selected = inventory['members'].get(cid, [])
         yield f'Collection: {collection["name"]} — {len(selected)} item(s).'
     elif kind == 'types':
@@ -366,23 +366,12 @@ def simulate(anytype, inventory, plan):
         matched = [t for t in inventory['types'] if t['key'] in keys]
         if not keys or len(keys) != len(matched):
             raise APIError('Selected types not found: reload the space.')
-        mappings = {x.get('key'): x for x in (target.get('type_mappings') or [])}
         ids = set()
         for t in matched:
-            setting = mappings.get(t['key'])
-            if not setting:
-                raise APIError(f'Missing mapping for type “{t["name"]}”.')
-            coll_mode = setting.get('collection_mode')
-            if coll_mode not in ('none', 'existing', 'create'):
-                raise APIError(f'Incorrect destination for type “{t["name"]}”.')
-            if coll_mode == 'none' and requires_collection(t):
-                raise APIError(f'Type “{t["name"]}” must be imported into a collection to keep its properties.')
-            if coll_mode == 'create' and not str(setting.get('collection_name') or '').strip():
-                raise APIError(f'Name the collection for type “{t["name"]}”.')
-            yield f'TYPE : {t["name"]} — {len(t["items"])} objets ; destination : '+(
-                'sans collection' if coll_mode == 'none' else
-                ('collection existante « '+str(setting.get('collection_name'))+' »' if coll_mode == 'existing'
-                 else 'nouvelle collection « '+str(setting.get('collection_name'))+' »'))+'.'
+            # The type row of the screen decides where the objects go (a type,
+            # an app, a page) and whether a collection is created alongside:
+            # no separate collection is asked for. Properties live on the type.
+            yield f'TYPE: {t["name"]} — {len(t["items"])} object(s).'
             for item in t['items']:
                 if item['id'] not in ids:
                     ids.add(item['id']); selected.append(item)
@@ -393,16 +382,6 @@ def simulate(anytype, inventory, plan):
         if not chosen or len(selected) != len(chosen):
             raise APIError('The selection changed: reload the object list.')
         yield f'Objects: {len(selected)} item(s) selected individually.'
-        mappings = {x.get('key'): x for x in (target.get('type_mappings') or [])}
-        required = [t for t in inventory['types'] if requires_collection(t)
-                    and any(obj['id'] in chosen for obj in t['items'])]
-        for t in required:
-            setting = mappings.get(t['key'])
-            if not setting or setting.get('collection_mode') not in ('create', 'existing'):
-                raise APIError(f'A destination collection is required for type “{t["name"]}” (properties to preserve).')
-            if setting['collection_mode'] == 'create' and not str(setting.get('collection_name') or '').strip():
-                raise APIError(f'Missing collection name for type “{t["name"]}”.')
-            yield f'→ {"Simulated creation" if setting["collection_mode"] == "create" else "Utilisation"} de la collection « {setting.get("collection_name")} » pour le type « {t["name"]} ». '
 
     chosen_ids = {x['id'] for x in selected}
     covered = {t['key'] for t in inventory['types']

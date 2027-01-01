@@ -1,5 +1,6 @@
 """Templates before objects, and files back in the objects that own them."""
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from anytype_templates import Templates
@@ -55,6 +56,24 @@ class EarlyTemplatesTests(unittest.TestCase):
         with patch('anytype_templates.add_membership', side_effect=lambda *a: added.append(a[-1])):
             templates.attach_scopes({'a': {'type': 'tarefa'}})
         self.assertEqual(added, ['c1'])
+
+
+class DroppedTemplatesTests(unittest.TestCase):
+    def test_a_dropped_template_leaves_the_documents_too(self):
+        # One template per type: the second one is dropped from the entries
+        # AND from the documents. Left in the documents, it stopped the whole
+        # import with a bare KeyError on its id (the 0.12.2 log).
+        engine = FakeEngine(); engine.sid = 's'; engine.names = {}
+        engine.source = SimpleNamespace(templates=lambda sid: [])
+        engine.source_views = SimpleNamespace(document=lambda oid: {})
+        templates = Templates(engine)
+        entries = {'a': {'type': 'tarefa'}, 't1': {'type': 'template'}, 't2': {'type': 'template'}}
+        docs = {'a': {},
+                't1': {'kind': 'template', 'template_for': 'tarefa', 'properties': {'name': 'Tarefa A'}},
+                't2': {'kind': 'template', 'template_for': 'tarefa', 'properties': {'name': 'Tarefa B'}}}
+        templates.discover(entries, docs, {})
+        self.assertEqual(len(templates.rows), 1)
+        self.assertEqual(set(docs), set(entries))
 
 
 class FileBlockTests(unittest.TestCase):
