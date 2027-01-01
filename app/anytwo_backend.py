@@ -34,22 +34,39 @@ __all__=[
 ]
 
 
-def create_template(api, sid, name, collections, emoji=None, type_key='page'):
+def create_template(api, sid, name, collections, emoji=None, type_key='page', issues=None):
     """The native client identifies templates by their reserved collection.
 
     A template is an object like any other: when the imported type is
     mirrored, its template must BE that type, otherwise the creation button
     of the type offers a page and the new object loses its columns.
+
+    Un type refusé par la destination ne doit pas coûter le template
+    lui-même : comme pour un objet ordinaire, il naît alors en page et le
+    rapport le dit, au lieu de disparaître de l'import.
     """
     properties = {'any': {'name': name}, 'template': {'title': name, 'version': 1}}
     if emoji:
         properties['any']['icon'] = emoji
-    result = target_write(api, f'/spaces/{_segment(sid)}/objects', {
-        'type': str(type_key or 'page'), 'collections': list(dict.fromkeys([*collections, 'template'])),
-        'initialProperties': properties})
-    if not result.get('objectId'):
-        raise APIError('Création du template : identifiant cible absent.')
-    return str(result['objectId'])
+    scopes = list(dict.fromkeys([*collections, 'template']))
+
+    def send(handle):
+        result = target_write(api, f'/spaces/{_segment(sid)}/objects', {
+            'type': str(handle or 'page'), 'collections': scopes,
+            'initialProperties': properties})
+        if not result.get('objectId'):
+            raise APIError('Création du template : identifiant cible absent.')
+        return str(result['objectId'])
+
+    wanted = str(type_key or 'page')
+    try:
+        return send(wanted)
+    except APIError as exc:
+        if wanted == 'page' or exc.status not in (400, 404, 422):
+            raise
+    if issues is not None:
+        issues.append('Type « ' + wanted + ' » refusé par Anytwo : objet créé en page')
+    return send('page')
 
 
 def set_default_template(api, sid, cid, template_id, *, preserve_existing=False):

@@ -1438,7 +1438,14 @@ class Engine(ResumeSupport):
         return state
 
     def mirror_type(self, key, name='', *, bookmark=False):
-        """xKey of the destination type for a source object, else "page"."""
+        """Handle of the destination type for a source object, else "page".
+
+        Les routes de l'espace cible ne résolvent un type que par son
+        identifiant : seuls les types du noyau ont un xKey qui lui est égal,
+        et un xKey mirroir y reçoit « type not found ». L'identifiant voyage
+        donc jusqu'à la création de l'objet, le xKey ne servant que de repli
+        quand la réponse du serveur ne porte pas d'identifiant.
+        """
         key=str(key or 'page')
         if bookmark or self.mirror_state()!='ok':
             return 'page'
@@ -1449,7 +1456,8 @@ class Engine(ResumeSupport):
         except (APIError,TypeError,ValueError,KeyError) as exc:
             self.type_warnings.add('Type « '+str(name or key)+' » non créé dans Anytwo : '+str(exc))
             return 'page'
-        return str((row or {}).get('xkey') or '') or 'page'
+        row=row or {}
+        return str(row.get('id') or '') or str(row.get('xkey') or '') or 'page'
 
     def bookmark_type(self):
         """The native bookmark type of the destination, installed on demand.
@@ -1466,8 +1474,9 @@ class Engine(ResumeSupport):
         if not self.plan.get('native_bookmarks', True) or self.types is None:
             return None
         try:
-            if 'xkey:bookmark' in self.types.existing():
-                self._bookmark_type = 'bookmark'
+            native = self.types.existing().get('xkey:bookmark')
+            if native:
+                self._bookmark_type = str(native.get('id') or 'bookmark')
                 return self._bookmark_type
         except APIError as exc:
             self.general_warnings.add('Types de l’espace cible non lus : '+str(exc))
@@ -1477,20 +1486,24 @@ class Engine(ResumeSupport):
                              lambda: target_write(self.target, '/catalog/bookmarks/setup',
                                                   {'spaceId': self.dest_sid}))
             self.types._existing = None
-            found = 'xkey:bookmark' in self.types.existing()
+            found = self.types.existing().get('xkey:bookmark')
         except (APIError, TypeError, ValueError, KeyError) as exc:
             self.general_warnings.add('Module Favoris non installé dans l’espace cible : '+str(exc))
             return None
         if not found:
             self.general_warnings.add('Type Favori indisponible : favoris importés en page')
             return None
-        self._bookmark_type = 'bookmark'
+        self._bookmark_type = str(found.get('id') or 'bookmark')
         return self._bookmark_type
 
     def mirror_handle(self, key):
-        """Handle of the destination type, for its default template."""
+        """Handle of the destination type, for its default template.
+
+        Même règle que pour la création : l'identifiant d'abord, le xKey
+        seulement en repli, sans quoi le défaut n'atteint jamais le type.
+        """
         row=(self.types.rows.get(str(key or '')) if self.types else None) or {}
-        return str(row.get('xkey') or row.get('id') or '')
+        return str(row.get('id') or row.get('xkey') or '')
 
     def property(self, cid, name, fmt, value, issues, metadata, override=None, source_key=None):
         kind, form = override if override else column_shape(fmt, value, issues)[:2]
@@ -2124,8 +2137,9 @@ class Engine(ResumeSupport):
                     pass
                 elif template:
                     from anytwo_backend import create_template
-                    self.mapping[oid]=self.create_once('objects', oid, lambda:create_template(self.target,self.dest_sid,obj['name'],cols,emoji=emoji or None,type_key=type_xkey),
+                    self.mapping[oid]=self.create_once('objects', oid, lambda:create_template(self.target,self.dest_sid,obj['name'],cols,emoji=emoji or None,type_key=type_xkey,issues=icon_warnings),
                                                        request=self.page_creation_request(obj['name'],cols,emoji,template=True,type_key=type_xkey))
+                    self.results[oid]['issues'].update(icon_warnings)
                 elif emoji:
                     self.mapping[oid]=self.create_once('objects', oid, lambda:create_object(self.target,self.dest_sid,obj['name'],cols,
                                                     emoji=emoji,icon_warnings=icon_warnings,type_key=type_xkey),

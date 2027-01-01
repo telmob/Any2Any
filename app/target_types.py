@@ -13,6 +13,7 @@ soit l'Anytype importé et dans quelque langue qu'il soit rédigé.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import unicodedata
 
@@ -24,6 +25,21 @@ from anytwo_backend import (APIError, _segment, list_columns, local_get,
 # Lucide — jamais un emoji : le sélecteur de types du client n'en affiche
 # aucun. L'emoji du type source reste donc dans le rapport.
 FALLBACK_GLYPH = 'shapes'
+
+# Le glyphe d'un type ne voyage pas dans un champ « icon » : la route des
+# types ne connaît que `iconCid`, et le client y lit cette enveloppe-là.
+LUCIDE_PACK = 'io.anyproto.lucide'
+
+
+def icon_cid(glyph):
+    # Mesuré sur un type créé par le client : icon:v2: puis l'assignation
+    # du glyphe dans le pack Lucide. Sans enveloppe, le champ est refusé.
+    if not glyph:
+        return ''
+    payload = {'assignment': {'kind': 'pack',
+                              'ref': {'packId': LUCIDE_PACK, 'glyphId': str(glyph)}},
+               'color': 'grey'}
+    return 'icon:v2:' + json.dumps(payload, separators=(',', ':'), ensure_ascii=False)
 
 # Clé de type source -> glyphe. Les clés sont celles d'Anytype ; les mots
 # couvrent les noms rédigés en anglais, français, portugais, espagnol et
@@ -217,7 +233,7 @@ class TypeMirror:
     def _post(self, name, xkey, glyph):
         body = {'name': name, 'xKey': xkey}
         if glyph:
-            body['icon'] = {'glyph': glyph}
+            body['iconCid'] = icon_cid(glyph)
         answer = target_write(self.api, f'/spaces/{_segment(self.sid)}/types', body)
         identifier = str(answer.get('typeId') or answer.get('id') or answer.get('type_id') or '')
         if not identifier:
@@ -272,9 +288,9 @@ class TypeMirror:
     def owner(self, key):
         """Poignée de propriétaire pour les colonnes portées par le type.
 
-        Le xKey passe en premier : c'est la seule poignée de type dont
-        l'écriture de valeurs est prouvée côté serveur (le groupe « any »
-        voyage ainsi depuis toujours). L'identifiant sert de repli, et la
+        L'identifiant passe en premier : les routes de l'espace ne résolvent
+        un type que par son id, et seuls les types du noyau ont un xKey qui
+        lui est égal. Le xKey reste en repli pour un build plus ancien, et la
         réponse est mémorisée après lecture réelle des colonnes.
         """
         key = str(key or '')
@@ -283,7 +299,7 @@ class TypeMirror:
         row = self.rows.get(key)
         if not row:
             return None
-        for handle in (row.get('xkey'), row.get('id')):
+        for handle in (row.get('id'), row.get('xkey')):
             if not handle:
                 continue
             try:

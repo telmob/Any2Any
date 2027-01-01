@@ -202,16 +202,18 @@ class Templates:
             # bouton de création derrière lequel apparaître.
             if not scopes and type_key == 'page': continue
             source_id = 'any2any:blank-template:' + key
+            notes = []
             try:
                 target = engine.create_once(
                     'objects', source_id,
                     lambda: create_template(engine.target, engine.dest_sid, name, list(scopes),
-                                            type_key=type_key),
+                                            type_key=type_key, issues=notes),
                     request=engine.page_creation_request(name, list(scopes), template=True,
                                                          type_key=type_key))
             except (APIError, TypeError, ValueError, KeyError) as exc:
                 self.warnings.add('Template vierge non créé : ' + str(exc))
                 continue
+            self.warnings.update(notes)
             engine.mapping[source_id] = target
             engine.memberships[source_id] = set(scopes)
             self.rows[source_id] = {'id': source_id, 'template_for': key, 'minted': True}
