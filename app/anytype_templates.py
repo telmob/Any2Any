@@ -236,7 +236,11 @@ class Templates:
             target = engine.mapping.get(oid)
             if not target: continue
             written = set(engine.written_properties.get(oid, {}))
-            for cid in sorted(engine.memberships.get(oid, set())):
+            # Le propriétaire des colonnes peut être le type lui-même : sans
+            # lui, un template d'un type sans collection naîtrait pelé.
+            owners = set(engine.memberships.get(oid, set()))
+            owners.add(engine.property_owner.get(oid))
+            for cid in sorted(owner for owner in owners if owner):
                 if not cid: continue
                 try:
                     columns = list_columns(engine.target, engine.dest_sid, cid)

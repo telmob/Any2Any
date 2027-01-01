@@ -2893,6 +2893,10 @@
   Object.assign(templates, {
     "Titres repris du premier bloc : {} objet(s) sans nom à la source.": ["Titles lifted from the first block: {} object(s) without a name at the source.", "Titel aus dem ersten Block übernommen: {} Objekt(e) ohne Namen in der Quelle."]
   });
+  // Le type comme propriétaire des colonnes, et son repli.
+  Object.assign(templates, {
+    "Colonnes portées par le type indisponibles : {}": ["Columns carried by the type unavailable: {}", "Vom Typ getragene Spalten nicht verfügbar: {}"]
+  });
   const templateRules=Object.entries(templates).map(([fr,pair])=>({
     rx:new RegExp('^'+fr.split('{}').map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('([\\s\\S]*?)')+'$'),
     en:pair[0],de:pair[1]}));

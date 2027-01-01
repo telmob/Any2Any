@@ -46,6 +46,10 @@ class FakeMirror:
         self.rows[key] = row
         return row
 
+    def owner(self, key):
+        row = self.rows.get(key)
+        return ('type:' + row['id']) if row and row.get('id') else None
+
     def report_rows(self):
         return [{'source_key': key, 'target_id': row['id'], 'xkey': row['xkey'],
                  'name': row['name'], 'created': True, 'glyph': row['glyph'],
@@ -146,6 +150,36 @@ class TypeWiringTests(unittest.TestCase):
 
         _, _, handles = run_import(mirror=Idless)
         self.assertEqual(handles['create_object'].call_args.kwargs.get('type_key'), 'task_x')
+
+    def test_the_type_carries_the_columns_instead_of_a_twin_collection(self):
+        # La collection jumelle d'un type était un lieu, pas un besoin : le
+        # type porte ses colonnes, et la collection source reste intacte.
+        _, engine, handles = run_import()
+        self.assertEqual(engine.property_owner['a'], 'type:t-task')
+        self.assertEqual({call.args[2] for call in handles['add_column'].call_args_list},
+                         {'type:t-task'})
+        self.assertEqual(engine.memberships['a'], {'tasks'})
+        self.assertEqual(handles['create_collection'].call_count, 1)
+
+    def test_the_template_of_the_type_is_completed_on_the_type(self):
+        _, engine, _ = run_import()
+        self.assertEqual(engine.property_owner['tpl'], 'type:t-task')
+
+    def test_the_option_switched_off_gives_the_collection_back(self):
+        _, engine, handles = run_import(plan_extra={'type_properties': False})
+        self.assertEqual(engine.property_owner['a'], 'tasks')
+        self.assertEqual({call.args[2] for call in handles['add_column'].call_args_list},
+                         {'tasks'})
+
+    def test_a_destination_refusing_columns_on_a_type_keeps_the_collection(self):
+        class NoTypeColumns(FakeMirror):
+            def owner(self, key):
+                return None
+
+        _, engine, handles = run_import(mirror=NoTypeColumns)
+        self.assertEqual(engine.property_owner['a'], 'tasks')
+        self.assertEqual({call.args[2] for call in handles['add_column'].call_args_list},
+                         {'tasks'})
 
     def test_the_resume_fingerprint_carries_the_type(self):
         request = ResumeSupport.page_creation_request(object(), 'Task', ['tasks'], type_key='t-task')

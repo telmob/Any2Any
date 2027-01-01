@@ -1564,6 +1564,27 @@ class Engine(ResumeSupport):
         row=(self.types.rows.get(str(key or '')) if self.types else None) or {}
         return str(row.get('id') or row.get('xkey') or '')
 
+    def type_owner(self, key):
+        """The mirrored type as the owner of its own columns, or None.
+
+        Measured against the destination: a type carries properties in its
+        own right, so the twin collection the importer used to mint for
+        every source type was a place, not a need. The collection stays
+        where a view requires one — an inline view reads a collection and
+        nothing else — and a build that refuses columns on a type falls back
+        to exactly the behaviour of before, once, for the whole import.
+        """
+        key=str(key or '')
+        if not key or self.types is None or not self.plan.get('type_properties',True):
+            return None
+        if self.mirror_state()!='ok' or not self.types.rows.get(key):
+            return None
+        try:
+            return self.types.owner(key)
+        except (APIError,TypeError,ValueError,KeyError) as exc:
+            self.type_warnings.add('Colonnes portées par le type indisponibles : '+str(exc))
+            return None
+
     def lift_titles(self, entries, docs):
         """Give a nameless source object the title the source displays.
 
@@ -2200,22 +2221,29 @@ class Engine(ResumeSupport):
             cols=self.templates.scopes(oid, entries) if template else list(member_cols.get(oid,[]))
             # Existing source collection memberships own the properties. A type
             # collection is only a fallback for objects outside source collections.
+            bookmark=is_bookmark(obj,docs[oid])
+            # Le type miroir est demandé avant de choisir le propriétaire des
+            # colonnes : un type qui porte ses propres colonnes rend la
+            # collection jumelle inutile, et elle n'est plus créée.
+            type_xkey=self.mirror_type(typkey,(typ or {}).get('name') or self.type_names.get(typkey) or typkey,
+                                       bookmark=bookmark)
+            type_owner=None if bookmark else self.type_owner(typkey)
             type_col=None
-            if not cols and not is_bookmark(obj,docs[oid]) and (props or self.type_defs.get(typkey)):
+            if type_owner:
+                pass
+            elif not cols and not bookmark and (props or self.type_defs.get(typkey)):
                 type_col=self.type_column(typkey,(typ or {}).get('name') or typkey,force=True)
                 if type_col not in cols: cols.append(type_col)
-            elif not cols and not is_bookmark(obj,docs[oid]) and plan['selection']['kind'] in ('types','objects'):
+            elif not cols and not bookmark and plan['selection']['kind'] in ('types','objects'):
                 type_col=self.type_column(typkey,(typ or {}).get('name') or typkey)
                 if type_col and type_col not in cols: cols.append(type_col)
-            self.property_owner[oid]=type_col or (cols[0] if cols else None)
+            self.property_owner[oid]=type_owner or type_col or (cols[0] if cols else None)
             if target.get('collection_mode') in ('create','existing') and plan['selection']['kind']=='objects' and not cols:
                 cols.append(self.col('selected-objects',target['collection_name'],
                                      target.get('collection_id') if target['collection_mode']=='existing' else None))
             cols=[x for x in cols if x]
             member_cols[oid]=cols
-            type_xkey=self.mirror_type(typkey,(typ or {}).get('name') or self.type_names.get(typkey) or typkey,
-                                       bookmark=is_bookmark(obj,docs[oid]))
-            if is_bookmark(obj,docs[oid]) and not template:
+            if bookmark and not template:
                 native=self.bookmark_type()
                 if native:
                     type_xkey=native
@@ -2363,7 +2391,7 @@ class Engine(ResumeSupport):
                         self.property_previews.setdefault(oid,[]).append('**'+label+'**\n\n'+'\n\n'.join(preview))
                         r['issues'].add('Propriété fichier « '+label+' » : contenu placé en début de page')
                     continue
-                if not cols:
+                if not cols and not self.property_owner.get(oid):
                     r['errors'].append(f'Propriété « {name} » sans collection de destination')
                     continue
                 # Anytwo rejects an empty value for these formats instead of
