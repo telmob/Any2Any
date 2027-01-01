@@ -1,6 +1,6 @@
 (function(global){
   'use strict';
-  const t=text=>global.Any2AnyI18n?.t(text)||text;
+  const t=text=>text;
   function element(tag,text,parent){const node=document.createElement(tag);if(text)node.textContent=t(text);if(parent)parent.append(node);return node;}
   function type(row){
     const labels={text:'Text',longtext:'Long text',number:'Number',date:'Date',datetime:'Date and time',checkbox:'Checkbox',choice:'Select',relation:'Relation',url:'URL',email:'Email',phone:'Phone'};

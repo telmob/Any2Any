@@ -322,8 +322,7 @@ class FidelityOptionsUiTests(unittest.TestCase):
         self.assertIn("native_bookmarks:$('native-bookmarks-option')", script)
         self.assertIn("?!!$('native-bookmarks-option').checked:true", script)
 
-    def test_the_labels_and_the_dry_run_lines_are_translated(self):
-        catalog = self.read('app/static/i18n.js')
+    def test_the_option_labels_are_in_english(self):
         html = self.read('app/static/index.html')
         for label in ('Clear the template leftovers',
                       'Create a blank template for types without one',
@@ -333,20 +332,6 @@ class FidelityOptionsUiTests(unittest.TestCase):
                       'Import the files without an object',
                       'Import the bookmarks as native bookmarks'):
             self.assertIn(label, html)
-            self.assertIn('"%s": [' % label, catalog)
-        for line in ('FIDELITY: template leftovers kept as they are (option disabled).',
-                     'FIDELITY: no blank template created (option disabled).',
-                     'FIDELITY: types not recreated; objects are born as pages (option disabled).',
-                     'FIDELITY: archived objects and bin left aside (option disabled).',
-                     'Archived at the source: filed into the Anytwo bin',
-                     'In the bin at the source: filed into the Anytwo bin',
-                     'FIDELITY: favourites of the source not carried over (option disabled).',
-                     'Favourites of the source left aside (option disabled).',
-                     'FIDELITY: files without an object left in the source (option disabled).',
-                     'FIDELITY: bookmarks imported as pages with a titled link (option disabled).'):
-            self.assertIn('"%s": [' % line, catalog)
-        # A runtime value makes it a template entry, with its placeholder kept.
-        self.assertIn('"Archived object not filed into the bin: {}": [', catalog)
 
     def test_the_dry_run_announces_what_the_options_will_do(self):
         plan = {'clean_template_hints': False, 'blank_templates': True,
@@ -820,54 +805,11 @@ class NativeBookmarkTests(unittest.TestCase):
         setup.assert_not_called()
 
 
-class FidelityTranslationTests(unittest.TestCase):
-    """Every diagnostic of these fixes must answer in English and German.
-
-    `test_translation_coverage` walks the French strings of `app/*.py` and
-    demands a catalogue entry for each: a fix that ships a new diagnostic
-    without its two translations breaks the whole suite, not only itself.
-    """
+class FidelityEnglishTests(unittest.TestCase):
+    """The modules of the type mirror document themselves in English."""
 
     def setUp(self):
         self.root = Path(__file__).resolve().parents[2]
-        self.catalog = (self.root / 'app/static/i18n.js').read_text(encoding='utf-8')
-
-    def test_the_plain_diagnostics_are_in_the_catalogue(self):
-        for line in ('Columns carried by the type unavailable: the properties stay on the collection',
-                      'Type creation: ID missing from the response.',
-                      'Type creation failed.',
-                      'The local contract does not announce type creation',
-                      'The default template of the type could not be confirmed.',
-                      'Type mirror disabled: objects are born as pages.',
-                      'Default template of the type not applied: template not fully imported',
-                      'Bookmark type unavailable: bookmarks imported as pages',
-                      'Source files without an imported object',
-                      'Files without an object left in the source (option disabled).',
-                      'FIDELITY: the files the source attaches to no object will be imported and gathered on one page of the destination space.',
-                      'FIDELITY: files without an object left in the source (option disabled).',
-                      'FIDELITY: the bookmarks of the source will become native bookmarks, with their URL and their favicon, instead of pages carrying a link.',
-                      'FIDELITY: bookmarks imported as pages with a titled link (option disabled).'):
-            self.assertIn('"%s": [' % line, self.catalog)
-
-    def test_the_diagnostics_carrying_a_value_keep_their_placeholder(self):
-        for line in ('File not available locally: no answer in {} s',
-                      'File without an object not fetched: {}',
-                      'Files without an object: {}/{}…',
-                      'Files without an object: {} imported, {} unavailable.',
-                      'Files without an object not listed: {}',
-                      'Page of the files without an object not created: {}',
-                      'List of the files without an object: {}',
-                      'Bookmarks module not installed in the destination space: {}',
-                      'URL of the bookmark not written: {}',
-                      'Types of the destination space not read: {}',
-                      'Type “{}” not created in Anytwo: {}',
-                      'Type “{}” refused by Anytwo: object created as a page',
-                      'Anytwo types: {} created, {} reused.',
-                      'Default template of type “{}” not applied: {}',
-                      'Competing templates for type “{}”: no default applied to the type',
-                      'Blank template not created: {}',
-                      'Properties of the template not completed: {}'):
-            self.assertIn('"%s": [' % line, self.catalog)
 
     def test_a_one_line_docstring_of_these_modules_is_written_in_english(self):
         # A French one-line docstring is collected as a message by the coverage

@@ -25,11 +25,16 @@ jobs:
       - run: python3 -B dev/run_tests.py
       - name: Frontend scenarios
         run: |
-          node dev/tests/test_notion_ui.cjs
-          node dev/tests/test_startup_ui.cjs
+          node dev/tests/test_import_resume_ui.cjs
+          node dev/tests/test_privacy_ui.cjs
+          node dev/tests/test_property_matching_ui.cjs
+          node dev/tests/test_report_ui.cjs
           node --check app/static/app.js
-          node --check app/static/notion.js
-          node --check app/static/i18n.js
+          node --check app/static/import-data.js
+          node --check app/static/privacy.js
+          node --check app/static/property-matching.js
+          node --check app/static/report.js
+          node --check app/static/pair.js
 
   windows:
     needs: test

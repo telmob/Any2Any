@@ -1,9 +1,7 @@
-"""Aucun module ne doit importer un fichier qui n'existe plus.
+"""No module may import a file that no longer exists.
 
-La suppression de la source Notion a emporté un fichier dont le nom parlait
-de Notion mais dont le contenu décrivait des blocs natifs d'Anytwo. Les deux
-`from notion_native import ...` restés dans le moteur faisaient échouer tout
-import à l'exécution, et aucun test ne le voyait : ce test le voit.
+A module once removed with a source it did not belong to was still imported by
+the engine, and every import failed at run time without a test noticing.
 """
 import ast
 from pathlib import Path

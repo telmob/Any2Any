@@ -1,6 +1,6 @@
 (function(global){
  'use strict';
- const t=s=>global.Any2AnyI18n?.t(s)||s;
+ const t=s=>s;
  function el(tag,text,parent){const n=document.createElement(tag);if(text)n.textContent=t(text);if(parent)parent.append(n);return n;}
  const types={collection:['🗂','Collection'],bookmark:['🔖','Bookmark'],page:['📄','Page'],template:['📋','Template'],file:['📎','Fichier'],chat:['💬','Chat']};
  function path(reason,name,kind="Page"){

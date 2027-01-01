@@ -1,7 +1,7 @@
 /* Local Anytype resume data: never deleted automatically. */
 (function(global){
   'use strict';
-  const cards=new Set(), t=text=>global.Any2AnyI18n?.t(text)||text;
+  const cards=new Set(), t=text=>text;
   async function api(path,options={}){
     const response=await fetch(path,{cache:'no-store',...options}),data=await response.json();
     if(!response.ok||data.error)throw Error(data.error||'HTTP '+response.status);

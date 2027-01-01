@@ -1,6 +1,6 @@
 (function(global){
  'use strict';
- const cards=new Map(),t=s=>global.Any2AnyI18n?.t(s)||s;
+ const cards=new Map(),t=s=>s;
  function node(tag,text,parent){const n=document.createElement(tag);n.textContent=t(text);parent.append(n);return n;}
  async function request(url,body){const r=await fetch(url,{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})}),d=await r.json();if(!r.ok||d.error)throw Error(d.error||'HTTP '+r.status);return d;}
  async function update(card){

@@ -5,7 +5,7 @@ function harness({exists=true,busy=false,confirm=true,fail=false}={}){
  const calls=[],state={exists,busy},elements=[];
  const create=tag=>{const el={tag,textContent:'',hidden:false,disabled:false,isConnected:true,children:[],
   append(...nodes){this.children.push(...nodes);},setAttribute(){},addEventListener(name,fn){this[name]=fn;}};elements.push(el);return el;};
- const window={confirm:()=>confirm,Any2AnyI18n:{t:s=>s}};
+ const window={confirm:()=>confirm};
  const ctx={window,document:{createElement:create},fetch:async(path,options)=>{
   calls.push([path,options]);const clear=path.endsWith('/clear');
   if(clear&&!fail)state.exists=false;

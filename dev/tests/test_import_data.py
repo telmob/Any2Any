@@ -29,7 +29,7 @@ class ImportDataTests(unittest.TestCase):
                 self.assertTrue(server.import_data('anytype')['exists'])
                 server.import_data('anytype','a',clear=True)
                 self.assertFalse(server.import_data('anytype')['exists'])
-                with self.assertRaises(ValueError):server.import_data('notion')
+                with self.assertRaises(ValueError):server.import_data('unknown-source')
 
     def test_source_chat_widget_links_to_native_chat(self):
         from test_chat_archives import ChatArchiveTests

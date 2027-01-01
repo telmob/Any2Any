@@ -1,12 +1,8 @@
-"""Enveloppes de blocs natifs Anytwo, vérifiées contre le client installé.
+"""Native Anytwo block envelopes, checked against the installed client.
 
-Le pont Markdown HTTP ne décrit pas ces formats : ils appartiennent au client
-de destination. Une table des matières est un bloc dynamique natif, et une
-propriété affichée dans le corps est une enveloppe de bloc.
-
-Ce module ne concerne que la destination. Son contenu vivait dans un fichier
-au nom trompeur (« notion_native ») : le nom venait d'une autre source
-d'import, jamais le code.
+The HTTP Markdown bridge does not describe these formats: they belong to the
+destination client. A table of contents is a native dynamic block, and a
+property shown in the body is a block envelope.
 """
 import json
 
