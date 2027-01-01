@@ -9,8 +9,8 @@ import target_contract
 from api_clients import Anytwo, APIError, create_object, owner_path
 from anytwo_backend import add_column, list_columns, set_column_value
 from anytwo_backend import create_template
-from target_types import (LUCIDE_PACK, TypeMirror, glyph_for, icon_cid, mirrored,
-                          xkey_slug)
+from target_types import (LUCIDE_PACK, TypeMirror, decisions_from, glyph_for,
+                          icon_cid, mirrored, xkey_slug)
 
 CONTRACT = {'paths': {
     '/v1/spaces': {'get': {}},
@@ -221,6 +221,87 @@ class TypeMirrorTests(unittest.TestCase):
         self.assertEqual(mirror.state(), 'off')
         self.assertIsNone(mirror.ensure('note', 'Note'))
         self.assertFalse(Target.calls)
+
+    # --- la décision de l'écran ---------------------------------------------
+    def test_decisions_are_read_by_source_key_and_default_to_the_source_name(self):
+        table = decisions_from([{'key': 'ot-goal', 'type_mode': 'rename', 'type_name': 'Objectif'},
+                                {'key': 'ot-task', 'type_mode': 'existing', 'type_id': 't-task',
+                                 'type_target_name': 'Task'},
+                                {'key': 'ot-note', 'type_mode': 'inventé'},
+                                {'collection_mode': 'create'}])
+        self.assertEqual(table['ot-goal']['mode'], 'rename')
+        self.assertEqual(table['ot-task']['target_id'], 't-task')
+        # Un mode que l'écran n'a jamais envoyé ne casse pas l'import.
+        self.assertEqual(table['ot-note']['mode'], 'same')
+        self.assertEqual(len(table), 3)
+
+    def test_two_source_types_of_one_layout_stay_two_types(self):
+        # Le cas qui a motivé l'écran : Anytype donne la même mise en page à
+        # Objectif et à Tâche, et ce sont deux types.
+        mirror = TypeMirror(self.api, 'd1')
+        goal = mirror.ensure('ot-goal', 'Objectif', layout='todo')
+        task = mirror.ensure('ot-task', 'Tâche', layout='todo')
+        self.assertNotEqual(goal['id'], task['id'])
+        self.assertEqual({goal['name'], task['name']}, {'Objectif', 'Tâche'})
+
+    def test_rename_creates_the_type_under_the_chosen_name(self):
+        mirror = TypeMirror(self.api, 'd1', decisions=decisions_from(
+            [{'key': 'ot-goal', 'type_mode': 'rename', 'type_name': 'Cible'}]))
+        row = mirror.ensure('ot-goal', 'Objectif')
+        self.assertEqual((row['name'], row['xkey']), ('Cible', 'cible'))
+        self.assertEqual(Target.types[row['id']]['name'], 'Cible')
+
+    def test_an_existing_destination_type_is_adopted_without_creating_anything(self):
+        Target.types['t-task'] = {'id': 't-task', 'xKey': 'task', 'name': 'Task'}
+        Target.columns['t-task'] = [{'id': 'p1', 'name': 'Status', 'kind': 'string'}]
+        mirror = TypeMirror(self.api, 'd1', decisions=decisions_from(
+            [{'key': 'ot-tarefa', 'type_mode': 'existing', 'type_id': 't-task',
+              'type_target_name': 'Task'}]))
+        row = mirror.ensure('ot-tarefa', 'Tarefa')
+        self.assertEqual((row['id'], row['created'], row['adopted']), ('t-task', False, True))
+        self.assertFalse([call for call in Target.calls if call[0] == 'POST'])
+        # Un type que l'espace possédait garde ses colonnes : les propriétés
+        # importées vont sur la collection, pas dans le type des autres objets.
+        warnings = []
+        adopted = TypeMirror(self.api, 'd1', warn=warnings.append, decisions=mirror.decisions)
+        adopted.ensure('ot-tarefa', 'Tarefa')
+        self.assertIsNone(adopted.owner('ot-tarefa'))
+        self.assertTrue(any('Task' in message for message in warnings))
+        self.assertEqual([column['name'] for column in Target.columns['t-task']], ['Status'])
+
+    def test_an_adopted_type_is_found_by_xkey_when_the_space_is_brand_new(self):
+        Target.types['t-bookmark'] = {'id': 't-bookmark', 'xKey': 'bookmark', 'name': 'Favori'}
+        mirror = TypeMirror(self.api, 'd1', decisions=decisions_from(
+            [{'key': 'ot-fav', 'type_mode': 'existing', 'type_id': 'bookmark'}]))
+        self.assertEqual(mirror.ensure('ot-fav', 'Favoritos')['id'], 't-bookmark')
+
+    def test_a_vanished_destination_type_warns_and_recreates_the_source_one(self):
+        warnings = []
+        mirror = TypeMirror(self.api, 'd1', warn=warnings.append, decisions=decisions_from(
+            [{'key': 'ot-tarefa', 'type_mode': 'existing', 'type_id': 't-disparu',
+              'type_target_name': 'Disparu'}]))
+        row = mirror.ensure('ot-tarefa', 'Tarefa')
+        self.assertEqual((row['name'], row['created']), ('Tarefa', True))
+        self.assertTrue(any('introuvable' in message for message in warnings))
+
+    def test_no_type_asked_means_no_type_created(self):
+        mirror = TypeMirror(self.api, 'd1', decisions=decisions_from(
+            [{'key': 'ot-note', 'type_mode': 'page'}]))
+        self.assertIsNone(mirror.ensure('ot-note', 'Nota'))
+        self.assertFalse([call for call in Target.calls if call[0] == 'POST'])
+        self.assertIsNone(mirror.owner('ot-note'))
+
+    def test_the_report_says_what_each_type_became(self):
+        Target.types['t-task'] = {'id': 't-task', 'xKey': 'task', 'name': 'Task'}
+        mirror = TypeMirror(self.api, 'd1', decisions=decisions_from(
+            [{'key': 'ot-tarefa', 'type_mode': 'existing', 'type_id': 't-task'},
+             {'key': 'ot-goal', 'type_mode': 'rename', 'type_name': 'Cible'}]))
+        mirror.ensure('ot-tarefa', 'Tarefa')
+        mirror.ensure('ot-goal', 'Objectif')
+        rows = {row['source_key']: row for row in mirror.report_rows()}
+        self.assertEqual((rows['ot-tarefa']['mode'], rows['ot-tarefa']['adopted']), ('existing', True))
+        self.assertEqual((rows['ot-goal']['mode'], rows['ot-goal']['name'],
+                          rows['ot-goal']['source_name']), ('rename', 'Cible', 'Objectif'))
 
     # --- glyphes -----------------------------------------------------------
     def test_glyph_is_found_by_key_name_or_layout(self):

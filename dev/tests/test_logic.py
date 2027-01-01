@@ -79,6 +79,43 @@ class LogicTests(unittest.TestCase):
         plan['target']['type_mappings']=[{'key':'page','collection_mode':'create','collection_name':'Pages personnalisées'}]
         self.assertIn('Pages personnalisées','\n'.join(simulate(WithProps(),inv,plan)))
 
+    def test_each_type_announces_the_destination_chosen_for_it(self):
+        inv=build_inventory(FakeSource(),'s')
+        plan={'source_space':{'id':'s','name':'Source'},'selection':{'kind':'space'},
+              'target':{'space_mode':'create','space_name':'Destination',
+                        'type_mappings':[{'key':'page','type_mode':'rename','type_name':'Notes'}]},
+              'follow_links':False,'files':False}
+        log='\n'.join(simulate(FakeSource(),inv,plan))
+        self.assertIn('TYPE « Pages » → type Anytwo « Notes »',log)
+        plan['target']['type_mappings']=[{'key':'page','type_mode':'existing','type_id':'t-task',
+                                          'type_target_name':'Task'}]
+        self.assertIn('type Anytwo existant « Task »','\n'.join(simulate(FakeSource(),inv,plan)))
+        plan['target']['type_mappings']=[{'key':'page','type_mode':'page'}]
+        self.assertIn('naissent en page','\n'.join(simulate(FakeSource(),inv,plan)))
+        # Sans décision, le type est recréé sous le nom de la source : un écran
+        # plus ancien que ce code importe exactement comme avant.
+        plan['target']['type_mappings']=[]
+        self.assertIn('TYPE « Pages » → type Anytwo « Pages »','\n'.join(simulate(FakeSource(),inv,plan)))
+
+    def test_an_incomplete_type_choice_stops_the_dry_run(self):
+        inv=build_inventory(FakeSource(),'s')
+        plan={'source_space':{'id':'s','name':'Source'},'selection':{'kind':'space'},
+              'target':{'space_mode':'create','space_name':'Destination',
+                        'type_mappings':[{'key':'page','type_mode':'rename','type_name':'  '}]},
+              'follow_links':False,'files':False}
+        with self.assertRaisesRegex(APIError,'Donnez un nom'):
+            list(simulate(FakeSource(),inv,plan))
+        plan['target']['type_mappings']=[{'key':'page','type_mode':'existing','type_id':''}]
+        with self.assertRaisesRegex(APIError,'Choisissez le type'):
+            list(simulate(FakeSource(),inv,plan))
+        plan['target']['type_mappings']=[{'key':'page','type_mode':'fusionner'}]
+        with self.assertRaisesRegex(APIError,'Destination de type inconnue'):
+            list(simulate(FakeSource(),inv,plan))
+
+    def test_a_collection_carries_the_ids_the_screen_needs(self):
+        inv=build_inventory(FakeSource(),'s')
+        self.assertEqual(summary_inventory(inv)['collections'][0]['item_ids'],['a','b'])
+
     def test_links_conservative(self):
         self.assertEqual(identify_links({'blocks':[{'target':'z','text':'z'}]}, {'z','a'},'a'),{'z'})
         self.assertEqual(identify_links({'text':'z'}, {'z'},'a'),set())
