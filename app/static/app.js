@@ -408,6 +408,9 @@ function saveTypeDecisions(){
       collection:!!el.querySelector('.type-map-collection input').checked};
   }
 }
+function isSourcePage(key){
+  return ['page','otpage'].includes(String(key||'').toLowerCase().replace(/[^a-z0-9]+/g,''));
+}
 function decidedTypes(){
   const inv=S.inventory,s=S.selection;
   if(!inv||!s.kind)return [];
@@ -439,7 +442,11 @@ function renderTypeDecisions(){
     const count=document.createElement('small');count.textContent=t.count+' object(s)';
     header.append(title,count);
     const select=document.createElement('select');select.className='type-map-select';
-    select.append(selectOption('same','Create the type “'+t.name+'”'));
+    // Anytype's own Page type ("Page", "Página"…) lands on Anytwo's Page,
+    // the default type of new pages: recreating it would add a second page
+    // type to the space, so that option is not offered.
+    const sourcePage=isSourcePage(t.key);
+    if(!sourcePage)select.append(selectOption('same','Create the type “'+t.name+'”'));
     select.append(selectOption('rename','Create a type under another name…'));
     // Core types carry the label: they are offered even when
     // the destination space does not exist yet to list them.
@@ -452,9 +459,9 @@ function renderTypeDecisions(){
       x.app&&x.collection_xkey?'Collection · '+x.name+' ('+x.type_name+')'
       :x.app?'Mini app · '+x.name+' ('+x.type_name+')'
       :x.builtin?'Anytwo core type · '+x.name:'Existing Anytwo type · '+x.name)));
-    select.append(selectOption('page','No type: import as a page'));
+    select.append(selectOption('page','Anytwo Page type (the default for new pages)'));
     const saved=S.typePrefs[t.key];
-    select.value=saved&&[...select.options].some(x=>x.value===saved.choice)?saved.choice:'same';
+    select.value=saved&&[...select.options].some(x=>x.value===saved.choice)?saved.choice:(sourcePage?'page':'same');
     const input=document.createElement('input');input.className='text-input type-map-name';input.maxLength=120;
     input.placeholder='Name of the new type';input.value=saved?.name||t.name;
     const twin=document.createElement('label');twin.className='check-row inline-option type-map-collection';
@@ -475,7 +482,7 @@ function renderTypeDecisions(){
       hint.textContent=directory
         ?'The objects become '+(directory.type_name||'Profile')+' objects filed under the collection “'+directory.collection_name+'”. The type keeps its columns; imported properties go on that collection.'
         :select.value==='page'
-        ?'The objects of this type will be born as pages, as before the type mirror.'
+        ?'The objects become Anytwo Page objects, the type new pages are born with. No new type and no template are created.'
         :select.value.startsWith('existing:')
         ?'The chosen Anytwo type is reused as it is: its columns do not change, and the imported properties go to the collection of the type.'
         :'The type is created in Anytwo with its glyph and its template; a source template is reproduced, otherwise a blank template carrying the name of the type is created.';

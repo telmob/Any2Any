@@ -4,7 +4,7 @@ from copy import deepcopy
 from anytwo_backend import (APIError, add_membership, list_columns, set_column_value,
                             set_default_template, set_type_default_template)
 from source_views import source_value, MISSING
-from target_types import decisions_from
+from target_types import decisions_from, effective_mode
 
 
 def is_template(doc):
@@ -169,7 +169,7 @@ class Templates:
             by_type.setdefault(row['template_for'], []).append(oid)
         dropped = {}
         for key, oids in by_type.items():
-            mode = (decisions.get(key) or {}).get('mode') or 'same'
+            mode = effective_mode(key, decisions.get(key))
             keep = None
             if mode not in ('existing', 'page'):
                 labels = engine.names if isinstance(getattr(engine, 'names', None), dict) else {}

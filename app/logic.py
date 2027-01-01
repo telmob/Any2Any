@@ -150,10 +150,17 @@ def type_decision_notes(inventory, target, keys):
             continue
         row = decisions.get(typ['key'], {})
         mode = check_type_decision(row, typ['name'])
+        if mode == 'same':
+            # Anytype's own Page type lands on Anytwo's Page, the default
+            # type of new pages, instead of becoming a second page type.
+            from target_types import is_source_page
+            if is_source_page(typ['key']):
+                mode = 'page'
         count = len(typ['items'])
         label = typ['name']
         if mode == 'page':
-            yield f'TYPE “{typ["name"]}” → no Anytwo type: the objects are born as pages ({count} object(s)).'
+            yield f'TYPE “{typ["name"]}” → Anytwo Page type: the objects are born as pages ({count} object(s)).'
+            continue
         elif mode == 'existing':
             target_name = str(row.get('type_target_name') or row.get('type_id') or '')
             label = target_name

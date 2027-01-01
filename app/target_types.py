@@ -152,6 +152,32 @@ TYPE_MODES = ('same', 'rename', 'existing', 'page')
 # Types every Anytwo space has, reachable by their xKey.
 CORE_HANDLES = {'task': 'Task', 'bookmark': 'Bookmark', 'profile': 'Profile', 'page': 'Page'}
 
+# Anytype's built-in Page type ("Page", "Página", "Seite"... by language).
+# Anytwo has its own Page, the default type of every new page: an Anytype
+# page becomes an Anytwo Page, never a new type named after it. Only an
+# explicit choice on the screen (another name, an existing type) overrides it.
+SOURCE_PAGE_KEYS = {'page', 'otpage'}
+
+
+def is_source_page(key) -> bool:
+    """True for the source key of Anytype's built-in Page type."""
+    return re.sub(r'[^a-z0-9]+', '', str(key or '').casefold()) in SOURCE_PAGE_KEYS
+
+
+def effective_mode(key, choice=None) -> str:
+    """The destination mode of a source type once its defaults are applied.
+
+    "same" (the default when the screen sent nothing) means "recreate the
+    type", except for Anytype's Page: recreating it would give the space a
+    second page type next to Anytwo's own, so it lands on Page instead.
+    """
+    mode = str((choice or {}).get('mode') or 'same').strip() or 'same'
+    if mode not in TYPE_MODES:
+        mode = 'same'
+    if mode == 'same' and is_source_page(key):
+        return 'page'
+    return mode
+
 
 def decisions_from(mappings) -> dict:
     """Les décisions de l'écran, indexées par clé de type source.
@@ -396,7 +422,8 @@ class TypeMirror:
         if key in self.rows:
             return self.rows[key]
         choice = self.decision(key)
-        if choice.get('mode') == 'page':
+        if effective_mode(key, choice) == 'page':
+            # No type of our own: the object is born as an Anytwo Page.
             return None
         if self.state() != 'ok' or not mirrored(key, layout):
             return None

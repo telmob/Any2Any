@@ -40,7 +40,7 @@ class LogicTests(unittest.TestCase):
         log='\n'.join(simulate(FakeSource(), inv,plan))
         self.assertIn('TYPE : Pages — 3 objets',log)
         self.assertIn('sans collection',log)
-        self.assertIn('3 objet(s)',log)
+        self.assertIn('3 object(s)',log)
 
     def test_custom_fields_require_collection(self):
         self.assertEqual(property_state({'property_definitions':[{'name':'Year'}]},[]),'yes')
@@ -59,7 +59,7 @@ class LogicTests(unittest.TestCase):
               'target':{'space_mode':'create','space_name':'Destination',
                         'type_mappings':[{'key':'page','collection_mode':'none'}]},
               'follow_links':False,'files':False}
-        with self.assertRaisesRegex(APIError,'doit être importé dans une collection'):
+        with self.assertRaisesRegex(APIError,'must be imported into a collection'):
             list(simulate(WithProps(),inv,plan))
         plan['target']['type_mappings']=[{'key':'page','collection_mode':'create','collection_name':'Pages'}]
         self.assertIn('nouvelle collection « Pages »','\n'.join(simulate(WithProps(),inv,plan)))
@@ -74,7 +74,7 @@ class LogicTests(unittest.TestCase):
               'selection':{'kind':'objects','ids':['a']},
               'target':{'space_mode':'create','space_name':'Destination'},
               'follow_links':False,'files':False}
-        with self.assertRaisesRegex(APIError,'obligatoire'):
+        with self.assertRaisesRegex(APIError,'is required'):
             list(simulate(WithProps(),inv,plan))
         plan['target']['type_mappings']=[{'key':'page','collection_mode':'create','collection_name':'Pages personnalisées'}]
         self.assertIn('Pages personnalisées','\n'.join(simulate(WithProps(),inv,plan)))
@@ -89,29 +89,51 @@ class LogicTests(unittest.TestCase):
         self.assertIn('TYPE « Pages » → type Anytwo « Notes »',log)
         plan['target']['type_mappings']=[{'key':'page','type_mode':'existing','type_id':'t-task',
                                           'type_target_name':'Task'}]
-        self.assertIn('type Anytwo existant « Task »','\n'.join(simulate(FakeSource(),inv,plan)))
+        self.assertIn('existing Anytwo type “Task”','\n'.join(simulate(FakeSource(),inv,plan)))
         plan['target']['type_mappings']=[{'key':'page','type_mode':'page'}]
-        self.assertIn('naissent en page','\n'.join(simulate(FakeSource(),inv,plan)))
-        # Sans décision, le type est recréé sous le nom de la source : un écran
-        # plus ancien que ce code importe exactement comme avant.
-        plan['target']['type_mappings']=[]
-        self.assertIn('TYPE « Pages » → type Anytwo « Pages »','\n'.join(simulate(FakeSource(),inv,plan)))
+        self.assertIn('→ Anytwo Page type','\n'.join(simulate(FakeSource(),inv,plan)))
+        # Anytype's own Page type lands on Anytwo's Page when nothing else
+        # was chosen: no second page type named "Pages" or "Página".
+        for mappings in ([], [{'key':'page','type_mode':'same'}]):
+            plan['target']['type_mappings']=mappings
+            log='\n'.join(simulate(FakeSource(),inv,plan))
+            self.assertIn('TYPE “Pages” → Anytwo Page type',log)
+            self.assertNotIn('TYPE « Pages » → type Anytwo « Pages »',log)
 
     def test_the_box_on_a_type_announces_its_collection(self):
         inv=build_inventory(FakeSource(),'s')
         plan={'source_space':{'id':'s','name':'Source'},'selection':{'kind':'space'},
               'target':{'space_mode':'create','space_name':'Destination',
-                        'type_mappings':[{'key':'page','type_mode':'same','type_collection':True}]},
+                        'type_mappings':[{'key':'page','type_mode':'rename','type_name':'Pages',
+                                          'type_collection':True}]},
               'follow_links':False,'files':False}
         self.assertIn('collection « Pages » créée à côté du type',
                       '\n'.join(simulate(FakeSource(),inv,plan)))
-        # Le nom suit le type, pas la source : renommé, adopté, peu importe.
+        # The name follows the type as born in Anytwo, not the source.
         plan['target']['type_mappings']=[{'key':'page','type_mode':'rename','type_name':'Notes',
                                           'type_collection':True}]
         self.assertIn('collection « Notes » créée à côté du type',
                       '\n'.join(simulate(FakeSource(),inv,plan)))
-        plan['target']['type_mappings']=[{'key':'page','type_mode':'same'}]
+        plan['target']['type_mappings']=[{'key':'page','type_mode':'rename','type_name':'Notes'}]
         self.assertNotIn('créée à côté du type','\n'.join(simulate(FakeSource(),inv,plan)))
+
+    def test_the_source_page_type_is_never_mirrored(self):
+        from target_types import TypeMirror, effective_mode, is_source_page
+        self.assertTrue(is_source_page('page'))
+        self.assertTrue(is_source_page('ot-page'))
+        self.assertFalse(is_source_page('pagina'))
+        self.assertEqual(effective_mode('page', {}), 'page')
+        self.assertEqual(effective_mode('page', {'mode':'same'}), 'page')
+        self.assertEqual(effective_mode('page', {'mode':'rename','name':'Notes'}), 'rename')
+        self.assertEqual(effective_mode('goal', {}), 'same')
+        # No request at all: the mirror answers before it reads the space.
+        class NoNetwork:
+            port = 1
+            def __getattr__(self, name):
+                raise AssertionError('no request expected, got ' + name)
+        mirror = TypeMirror(NoNetwork(), 'space', decisions={})
+        self.assertIsNone(mirror.ensure('page', 'Página', layout='basic'))
+        self.assertNotIn('page', mirror.rows)
 
     def test_an_incomplete_type_choice_stops_the_dry_run(self):
         inv=build_inventory(FakeSource(),'s')
@@ -119,13 +141,13 @@ class LogicTests(unittest.TestCase):
               'target':{'space_mode':'create','space_name':'Destination',
                         'type_mappings':[{'key':'page','type_mode':'rename','type_name':'  '}]},
               'follow_links':False,'files':False}
-        with self.assertRaisesRegex(APIError,'Donnez un nom'):
+        with self.assertRaisesRegex(APIError,'Give a name'):
             list(simulate(FakeSource(),inv,plan))
         plan['target']['type_mappings']=[{'key':'page','type_mode':'existing','type_id':''}]
-        with self.assertRaisesRegex(APIError,'Choisissez le type'):
+        with self.assertRaisesRegex(APIError,'Choose the Anytwo type'):
             list(simulate(FakeSource(),inv,plan))
         plan['target']['type_mappings']=[{'key':'page','type_mode':'fusionner'}]
-        with self.assertRaisesRegex(APIError,'Destination de type inconnue'):
+        with self.assertRaisesRegex(APIError,'Unknown type destination'):
             list(simulate(FakeSource(),inv,plan))
 
     def test_a_collection_carries_the_ids_the_screen_needs(self):
@@ -156,10 +178,10 @@ class LogicTests(unittest.TestCase):
               'follow_links':False,'files':False}
         result='\n'.join(simulate(MentionSource(),inv,plan))
         self.assertIn('non suivi',result)
-        self.assertNotIn('OBJET : Zeta',result)
+        self.assertNotIn('OBJECT: Zeta',result)
         plan['follow_links']=True
         result='\n'.join(simulate(MentionSource(),inv,plan))
-        self.assertIn('OBJET : Zeta',result)
+        self.assertIn('OBJECT: Zeta',result)
 
     def test_simulate_without_or_with_links(self):
         inv=build_inventory(FakeSource(),'s')
@@ -167,13 +189,13 @@ class LogicTests(unittest.TestCase):
               'target':{'space_mode':'create','space_name':'Destination','collection_mode':'create','collection_name':'X'},
               'follow_links':False,'files':False}
         result='\n'.join(simulate(FakeSource(),inv,plan))
-        self.assertIn('2 éléments',result)
+        self.assertIn('2 item(s)',result)
         self.assertIn('non suivi',result)
-        self.assertNotIn('OBJET : Zeta',result)
+        self.assertNotIn('OBJECT: Zeta',result)
         plan['follow_links']=True
         result='\n'.join(simulate(FakeSource(),inv,plan))
-        self.assertIn('OBJET : Zeta',result)
-        self.assertIn('3 objet(s)',result)
+        self.assertIn('OBJECT: Zeta',result)
+        self.assertIn('3 object(s)',result)
 
     def test_invalid_name(self):
         inv=build_inventory(FakeSource(),'s')
