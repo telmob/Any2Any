@@ -153,12 +153,19 @@ def type_decision_notes(inventory, target, keys):
         count = len(typ['items'])
         if mode == 'page':
             yield f'TYPE « {typ["name"]} » → aucun type Anytwo : les objets naissent en page ({count} objet(s)).'
-        elif mode == 'existing':
+            continue
+        if mode == 'existing':
             target_name = str(row.get('type_target_name') or row.get('type_id') or '')
+            label = target_name
             yield f'TYPE « {typ["name"]} » → type Anytwo existant « {target_name} » ({count} objet(s)) ; ses colonnes restent inchangées.'
         else:
             name = str(row.get('type_name') or '').strip() if mode == 'rename' else ''
-            yield f'TYPE « {typ["name"]} » → type Anytwo « {name or typ["name"]} », créé s’il n’existe pas, avec son template ({count} objet(s)).'
+            label = name or typ['name']
+            yield f'TYPE « {typ["name"]} » → type Anytwo « {label} », créé s’il n’existe pas, avec son template portant son nom ({count} objet(s)).'
+        # La case cochée sur la ligne : la collection naît à côté du type et
+        # porte le même nom, celui que le type prend dans Anytwo.
+        if row.get('type_collection'):
+            yield f'TYPE « {typ["name"]} » → collection « {label or typ["name"]} » créée à côté du type.'
 
 
 def is_generic_type(typ):

@@ -1145,6 +1145,9 @@ class Engine(ResumeSupport):
         # miroir : la mise en page déclarée parle quand le nom ne dit rien.
         self.type_layouts={str(t.get('key')):str(t.get('layout') or '') for t in inventory['types']}
         self.type_emojis={}
+        # Nom déjà donné à un template, par clé de type source : un type qui a
+        # plusieurs templates ne peut pas les nommer tous pareil.
+        self.template_labels={}
         self.types=None
         self._bookmark_type=None
         self.native_bookmarks=set()
@@ -1466,14 +1469,64 @@ class Engine(ResumeSupport):
                 if not any(row.get('source_id') == ref for row in self.collection_reports):
                     self.collection_reports.append({'source_id':ref, 'name':name, 'issues':[]})
 
+    def type_mapping(self, key):
+        """La ligne que l'écran a envoyée pour ce type source, sinon rien."""
+        return next((x for x in (self.plan['target'].get('type_mappings') or [])
+                     if x.get('key')==key), None) or {}
+
+    def wants_type_collection(self, key):
+        """La case « créer aussi la collection », cochée sur la ligne du type."""
+        return bool(self.type_mapping(key).get('type_collection'))
+
+    def type_label(self, key, name=''):
+        """Le nom du type tel qu'il naît dans Anytwo, pas celui de la source.
+
+        L'écran a pu le renommer ou adopter un type que l'espace avait déjà :
+        la collection jumelle et le template portent ce nom-là, sans quoi ils
+        mentent tous les deux sur le bouton de création.
+        """
+        typmap = self.type_mapping(key)
+        mode = str(typmap.get('type_mode') or '')
+        for candidate in (self.mirror_row(key).get('name'),
+                          typmap.get('type_name') if mode=='rename' else '',
+                          typmap.get('type_target_name') if mode=='existing' else '',
+                          self.type_names.get(key), name, key):
+            text = str(candidate or '').strip()
+            if text:
+                return text
+        return str(key)
+
+    def template_label(self, key, source_name=''):
+        """Le nom d'un template : celui du type, tel qu'il naît dans Anytwo.
+
+        Le client montre le nom du template derrière le bouton de création.
+        Un template qui garde le nom de la source ment dès que l'écran a
+        renommé le type, et un template « Sans titre » ne dit rien du tout.
+        Quand un type source porte plusieurs templates, le premier prend le
+        nom du type et les suivants y ajoutent le leur, pour rester
+        distinguables dans le menu.
+        """
+        label = self.type_label(key, source_name)
+        used = self.template_labels.setdefault(str(key), [])
+        if label not in used:
+            used.append(label)
+            return label
+        origin = str(source_name or '').strip()
+        extra = (label+' · '+origin) if origin and origin != label else label+' '+str(len(used)+1)
+        used.append(extra)
+        return extra
+
     def type_column(self, key, name, *, force=False):
-        target = self.plan['target']
-        typmap = next((x for x in (target.get('type_mappings') or []) if x.get('key')==key),None)
-        if typmap and typmap.get('collection_mode')=='existing':
+        typmap = self.type_mapping(key)
+        if typmap.get('collection_mode')=='existing':
             return self.col('type:'+key, typmap.get('collection_name') or name, typmap.get('collection_id'))
-        if typmap and typmap.get('collection_mode')=='create':
+        # La case cochée sur la ligne du type demande une collection portant le
+        # nom du type : elle passe avant le repli, et le nom ne se discute pas.
+        if typmap.get('type_collection'):
+            return self.col('type:'+key, self.type_label(key, name))
+        if typmap.get('collection_mode')=='create':
             return self.col('type:'+key, typmap.get('collection_name') or name)
-        if typmap and typmap.get('collection_mode')=='none' and not force:
+        if typmap.get('collection_mode')=='none' and not force:
             return None
         return self.col('type:'+key, name)
 
@@ -2233,6 +2286,15 @@ class Engine(ResumeSupport):
             type_xkey=self.mirror_type(typkey,(typ or {}).get('name') or self.type_names.get(typkey) or typkey,
                                        bookmark=bookmark)
             type_owner=None if bookmark else self.type_owner(typkey)
+            if template and self.mirror_row(typkey).get('name'):
+                # Le bouton de création montre le nom du template : il porte
+                # donc celui du type tel qu'il naît ici, renommé ou adopté.
+                # Sans type miroir, il n'y a pas de nom à reprendre.
+                label=self.template_label(typkey, obj.get('name'))
+                if label and label != obj.get('name'):
+                    obj=dict(obj); obj['name']=label
+                    entries[oid]=obj; self.names[oid]=label
+                    self.results[oid]['name']=label
             type_col=None
             if type_owner:
                 pass
@@ -2242,6 +2304,12 @@ class Engine(ResumeSupport):
             elif not cols and not bookmark and plan['selection']['kind'] in ('types','objects'):
                 type_col=self.type_column(typkey,(typ or {}).get('name') or typkey)
                 if type_col and type_col not in cols: cols.append(type_col)
+            # La collection demandée sur la ligne du type naît quoi qu'il
+            # arrive : le type porte ses colonnes, sa collection porte ses
+            # membres, et l'écran a coché les deux.
+            if self.wants_type_collection(typkey):
+                twin=self.type_column(typkey,(typ or {}).get('name') or typkey,force=True)
+                if twin and twin not in cols: cols.append(twin)
             self.property_owner[oid]=type_owner or type_col or (cols[0] if cols else None)
             if target.get('collection_mode') in ('create','existing') and plan['selection']['kind']=='objects' and not cols:
                 cols.append(self.col('selected-objects',target['collection_name'],
