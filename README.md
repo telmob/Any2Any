@@ -13,10 +13,11 @@
 - **Map every Anytype type**: each source type gets its own row, even when several types share the same layout (for example *Goal* and *Task*, both *Action*). For each one you choose to:
   - create a new Anytwo type with the same name,
   - create a new type with another name,
-  - use an existing Anytwo type, including the built-in ones (Task, Bookmark, Profile) and the collections of the **Contacts** app (Contacts, People, Organisations),
+  - use an existing Anytwo type or a mini app: **Tasks**, **Bookmarks**, **Contacts**, and the **Projects**, **People** and **Organisations** collections (offered for a new space too, since the import sets those apps up),
   - or import its objects as plain pages.
 - **Create a collection per type** (optional checkbox on each row): the collection takes the name of the destination type.
-- **Templates first**: templates are created before any object. An Anytype template is reproduced; a type without one gets a blank template named after the destination type. Imported objects are linked to their type's template, and properties the template lacks are added to the object only.
+- **Mini apps set up first**: before anything else, the import adds the **Tasks**, **Bookmarks** and **Contacts** mini apps to the destination space when it lacks them.
+- **One template per type, created first**: each type the import creates gets exactly one template, named after that type and created before any object. It reproduces the Anytype type's default template, or is blank when there is none. A type you map onto an existing Anytwo type keeps its own template. Imported objects are linked to their type's template, and properties the template lacks are added to the object only.
 - **Content**: pages, properties, relations, formatted text, links, images and files. Files go back into the objects that own them; only files with no owner at all are gathered on one page.
 - **Archived objects and the bin** go to the Anytwo bin; **favourites** are carried over.
 - **Stop and resume**: mappings are kept between runs, so a resumed import completes links without duplicating objects.
@@ -24,6 +25,11 @@
 - **Report**: imported objects, adaptations, unsupported features and errors, with JSON export.
 
 Import options are fixed to sensible defaults: every fidelity option is on, except importing bookmarks as native bookmarks, which is off.
+
+## Before you import
+
+1. In Anytwo, open **Settings ▸ Experimental** and turn on **Dual navigation**.
+2. In the space you will import into, show the **Tasks**, **Bookmarks** and **Contacts** mini apps, and the **Organisations**, **People** and **Projects** collections. The import sets these apps up itself when the space lacks them; showing them in the sidebar is done in the app.
 
 ## Getting started
 
@@ -40,8 +46,6 @@ Import options are fixed to sensible defaults: every fidelity option is on, exce
 5. Choose **Authorize in Anytype** and approve the pairing request.
 6. Pick the content, the destination space and the type mapping. Run **Test**, then **Import**.
 7. Close the terminal (or press `Ctrl+C`) to stop. Settings are kept.
-
-Tip: to map types onto the **Contacts** app, create the destination space first, enable Contacts in it, and pick that space as the destination.
 
 `demo.bat`, `Any2Any.command --demo` or `python app/server.py --demo` starts a demo with sample content and no writes.
 

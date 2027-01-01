@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.2 — 2027-01-01 — Mini apps, one template per type, conflict fix
+
+- **No more stop on `type.xkey_conflict`.** The Tasks app owns the xKey `area`, so a source type named *Área* fell back to a hashed xKey that an earlier attempt had already created, and the whole import stopped. The importer now reuses the type that holds the xKey, and the xKeys of the mini app collections are reserved.
+- **Mini apps set up before the import.** The import adds the Tasks, Bookmarks and Contacts mini apps to the destination when it lacks them, before the first type or object.
+- **Mini apps in the type list, always.** Tasks, Bookmarks, Contacts and the Projects, People and Organisations collections are offered for every destination, including a space still to be created. A collection is resolved once its app exists.
+- **One template per type.** Each type the import creates gets a single template, named after the type: the Anytype default template reproduced, or a blank one. No more “Template Anytype” or numbered variants. A type mapped onto an existing Anytwo type keeps its own template.
+- **Before you import.** The page and the import confirmation ask you to turn on *Dual navigation* (Settings ▸ Experimental) and to show the mini apps and collections in the space.
+
 ## 0.12.1 — 2027-01-01 — Contacts app in the type list
 
 - **Contacts app in the type list.** The Contacts app's collections (Contacts, People, Organisations, or whatever the space calls them) are offered as destinations, labelled “Contacts app · <collection>”. Detection no longer depends on the Profile type being listed, and also recognises a collection whose default type is Profile.
