@@ -126,6 +126,23 @@ The columns are carried by the type, no longer by a twin collection. That per-ty
 
 The seven optional behaviours are offered in the import screen, under ADDITIONAL OPTIONS: “Clear the template leftovers”, “Create a blank template for types without one”, “Recreate the source types in Anytwo”, “Import the archived objects and the bin”, “Carry the favourites over”, “Import the files without an object” and “Import the bookmarks as native bookmarks”, checked by default. The dry run announces what each will do. A screen that predates the options, or a plan written by hand, keeps the engine behaviour.
 
+## What each source type becomes
+
+Anytype gives different types the same layout: in the test vault the *action* layout carries both Goal and Task, and the user tells them apart without hesitating. Guessing for them is therefore impossible — neither the layout, nor the key, nor the name says whether their Tarefa is the Anytwo Task, a new type of the same name, or a new type under another name.
+
+For every type in the selection, the import screen asks, under TYPE MAPPING:
+
+- **Create the type “…”** — the type is created in Anytwo under the name of the source, with its Lucide glyph and its template. This is the default, and therefore what an older screen still produces.
+- **Create a type under another name…** — the same, under the name typed in; the glyph follows the new name, and the template carries that name too.
+- **Existing Anytwo type · …** — the type the destination space already has is adopted as it is. Its columns are not touched: a type belongs to the space and to all of its objects, not to the import, so the properties coming from the source go to the collection of the type. Nothing is lost, nothing is polluted.
+- **No type: import as a page** — the objects of that type are born as `page`, exactly as before the type mirror.
+
+The list of destination types is read from the chosen space (`GET /api/types`, itself `/v1/spaces/{id}/types`), without the hidden types and the system objects. A space still to be created has no types to list: the screen says so, and the fallback stays honest — a type created under a name the space already carries is reused instead of duplicated, since the mirror looks by xKey then by name before creating.
+
+The choice travels in the plan, one row per type, next to the collection destination: `type_mode` (`same`, `rename`, `existing`, `page`), `type_name`, `type_id` and `type_target_name`. The dry run repeats it type by type — “TYPE “Tarefa” → existing Anytwo type “Task” (74 object(s)); its columns stay unchanged.” — and refuses an empty name or a vanished destination type before anything is written. If the chosen type disappeared between the screen and the import, the report says so and the source type is recreated, rather than losing the type of 74 objects.
+
+Every type created that way gets a template. When the source has one for that type, it is reproduced, with its property values and its default status. Otherwise a blank template carrying the name of the type is created: Anytype lets a type live without a template, but the creation button of Anytwo then offers nothing, and a new object is born outside its collection and without its columns. A type adopted because it already existed keeps its own templates: one is added only where a collection requires it.
+
 ## Destination facts confirmed by that migration
 
 Built-in types are static. `page` and `dataview` refuse a new property with `type.registered`. A source page carrying properties needs a type of its own in the destination.

@@ -126,6 +126,23 @@ Les colonnes sont portées par le type, plus par une collection jumelle. Cette c
 
 Les sept comportements optionnels sont proposés dans l’écran d’import, sous OPTIONS COMPLÉMENTAIRES : « Nettoyer les restes de template », « Créer un template vierge pour les types sans template », « Recréer les types de la source dans Anytwo », « Importer les objets archivés et la corbeille », « Reprendre les favoris », « Importer les fichiers sans objet » et « Importer les bookmarks en favoris natifs », cochés par défaut. Le test à blanc annonce ce que chacun fera. Un écran antérieur à ces options, ou un plan écrit à la main, garde le comportement du moteur.
 
+## Ce que devient chaque type de la source
+
+Anytype donne la même mise en page à des types différents : dans le vault de test, la mise en page *action* porte Objectif et Tâche, et ce sont deux types que l’utilisateur distingue sans hésiter. Deviner pour lui n’est donc pas possible : ni la mise en page, ni la clé, ni le nom ne disent si sa Tâche est la Task d’Anytwo, un type neuf du même nom, ou un type neuf sous un autre nom.
+
+L’écran d’import demande, pour chaque type de la sélection, sous CORRESPONDANCE DES TYPES :
+
+- **Créer le type « … »** — le type est créé dans Anytwo sous le nom de la source, avec son glyphe Lucide et son template. C’est le comportement par défaut, donc celui d’un écran qui ignore cette section.
+- **Créer un type sous un autre nom…** — même chose, sous le nom saisi ; le glyphe suit le nouveau nom, et le template porte lui aussi ce nom.
+- **Type Anytwo existant · …** — le type que l’espace de destination possède déjà est adopté tel quel. Ses colonnes ne sont pas touchées : un type appartient à l’espace et à tous ses objets, pas à l’import, et les propriétés venues de la source vont donc sur la collection du type. Rien n’est perdu, rien n’est pollué.
+- **Aucun type : importer en page** — les objets de ce type naissent en `page`, exactement comme avant le miroir de types.
+
+La liste des types de destination est lue sur l’espace choisi (`GET /api/types`, lui-même `/v1/spaces/{id}/types`), sans les types cachés ni les objets système. Un espace qui reste à créer n’a pas de types à lister : l’écran le dit, et le repli reste juste — un type créé sous un nom que l’espace porte déjà est réutilisé au lieu d’être dupliqué, puisque le miroir cherche par xKey puis par nom avant de créer.
+
+Le choix voyage dans le plan, une ligne par type, à côté de la destination de collection : `type_mode` (`same`, `rename`, `existing`, `page`), `type_name`, `type_id` et `type_target_name`. Le test à blanc le répète type par type — « TYPE « Tarefa » → type Anytwo existant « Task » (74 objet(s)) ; ses colonnes restent inchangées. » — et refuse un nom vide ou un type de destination disparu avant la moindre écriture. Si le type choisi a disparu entre l’écran et l’import, le rapport le dit et le type de la source est recréé, plutôt que de perdre le type de 74 objets.
+
+Chaque type ainsi créé reçoit un template. Si la source en a un pour ce type, il est reproduit, avec ses valeurs de propriétés et son statut de défaut. Sinon, un template vierge portant le nom du type est créé : Anytype laisse vivre un type sans template, mais le bouton de création d’Anytwo n’offre alors rien, et l’objet naît hors de sa collection et sans ses colonnes. Un type adopté parce qu’il existait déjà garde ses propres templates : on n’en ajoute un que là où une collection en réclame un.
+
 ## Faits de destination confirmés par cette migration
 
 Les types intégrés sont statiques. `page` et `dataview` refusent une nouvelle propriété avec `type.registered`. Une page source porteuse de propriétés a besoin de son propre type dans la destination.
