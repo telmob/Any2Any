@@ -170,13 +170,71 @@ INTERNAL_RECORD_PROPERTIES = frozenset({
     'header_relations_layout', 'set_of', 'order_id',
     'cover_id', 'cover_type', 'cover_x', 'cover_y', 'cover_scale',
     'icon_name', 'icon_option', 'plural_name', 'layout_width',
+    # Record identifiers Anytype keeps in the same map as user values. They
+    # name the record, never a column: imported, they become junk columns
+    # like `typeId` beside the real ones.
+    'type_id', 'object_type_id', 'template_id', 'relation_key', 'relation_format',
+    'restrictions', 'snippet', 'mentions', 'identity', 'global_name',
+    'space_dashboard_id', 'widgets', 'icon_image', 'icon_emoji',
+    'file_ext', 'file_mime_type', 'last_used_date', 'source_filepath',
+    'old_anytype_id',
 })
 # Anytype template internals that carry record settings rather than user values.
 TEMPLATE_SETTING_KEYS = frozenset({'default_template_id', 'default_type_id', 'default_view_type'})
 
 
 def _normalized_key(value):
-    return str(value or '').replace('-', '_').replace(' ', '_').casefold()
+    """Compare identifiers in one spelling: `typeId`, `type-id`, `type id`.
+
+    Anytype answers in camel case on some routes and in snake case on others.
+    Without folding the two, `typeId` matched no system key and travelled as a
+    user column.
+    """
+    text = str(value or '').replace('-', '_').replace(' ', '_')
+    text = re.sub(r'(?<=[a-z0-9])(?=[A-Z])', '_', text)
+    return text.casefold()
+
+
+# An Anytype relation key is a generated id; a human label never is.
+OPAQUE_KEY_RE = re.compile(r'(?:[0-9a-f]{24}|ba[a-z2-7]{30,})\Z')
+
+
+def opaque_identifier(value):
+    """True when this text is an Anytype id rather than something a user wrote.
+
+    Nobody names a column `66ed937037b20b3498391d95`. That is the key Anytype
+    generates for a relation, and the property vocabulary is what gives it a
+    name. When the vocabulary has no entry — a relation the source no longer
+    declares — the only column the import could create is one labelled with
+    the raw id, which is junk, so the value is kept out of the destination and
+    named in the report instead.
+    """
+    return bool(OPAQUE_KEY_RE.fullmatch(str(value or '').strip()))
+
+
+def resolved_label(name, vocabulary=None, doc=None):
+    """The label the import would give this property key."""
+    aliases = (doc or {}).get('property_internal_keys') or {}
+    vocab = vocabulary or {}
+    meta = (vocab.get(str(aliases.get(name) or name).casefold())
+            or vocab.get(str(name or '').casefold())
+            or vocab.get(_normalized_key(property_identity(doc, name))) or {})
+    return str(meta.get('name') or name or '')
+
+
+def unnamed_identifier_property(name, vocabulary=None, doc=None):
+    """True for a property the import could only label with a raw id."""
+    return opaque_identifier(resolved_label(name, vocabulary, doc))
+
+
+def identifier_properties(doc, vocabulary=None):
+    """Keys dropped for having no name but an id — reported, never silent."""
+    props = (doc or {}).get('properties')
+    if not isinstance(props, dict):
+        return []
+    return sorted(str(key) for key, value in props.items()
+                  if value is not None and not internal_property(key, vocabulary, doc)
+                  and unnamed_identifier_property(key, vocabulary, doc))
 
 
 def property_identity(doc, name):
@@ -279,7 +337,8 @@ def custom_properties(doc, vocabulary=None):
     props = doc.get('properties')
     if not isinstance(props, dict): return {}
     return {str(key): value for key, value in props.items()
-            if not internal_property(key, vocabulary, doc) and value is not None}
+            if not internal_property(key, vocabulary, doc) and value is not None
+            and not unnamed_identifier_property(key, vocabulary, doc)}
 
 
 def is_bookmark(obj, doc=None):
@@ -1098,7 +1157,9 @@ def declared_properties(type_document, vocabulary):
         identity=str(raw.get('internal_key') or meta.get('internal_key') or meta.get('key') or meta.get('id') or key)
         label = str(raw.get('name') or meta.get('name') or key)
         if (internal_record_property(identity) or internal_property(identity, vocabulary)
-                or key.casefold() in seen):
+                or key.casefold() in seen or opaque_identifier(label)):
+            # A declared property the vocabulary cannot name would become a
+            # column labelled with its raw id: skip it, never invent a name.
             continue
         fmt = str(raw.get('format') or meta.get('format') or 'text').casefold()
         options = raw.get('options') or meta.get('options') or []
@@ -1529,7 +1590,9 @@ class Engine(ResumeSupport):
             return self.col('type:'+key, typmap.get('collection_name') or name)
         if typmap.get('collection_mode')=='none' and not force:
             return None
-        return self.col('type:'+key, name)
+        # Le repli porte le nom du type tel qu'il naît ici : une collection
+        # « Tarefa » pleine d'objets Task ne dirait pas la vérité.
+        return self.col('type:'+key, self.type_label(key, name) if force else name)
 
     def mirror_state(self):
         """« ok », « absent » ou « off » — jamais une exception qui coûte l'import.
@@ -2297,12 +2360,19 @@ class Engine(ResumeSupport):
                     entries[oid]=obj; self.names[oid]=label
                     self.results[oid]['name']=label
             type_col=None
-            if type_owner:
+            if type_owner or bookmark:
                 pass
-            elif not cols and not bookmark and (props or self.type_defs.get(typkey)):
+            elif props or self.type_defs.get(typkey):
+                # Les colonnes appartiennent à ce que l'objet EST. Une
+                # collection de la source réunit des objets de plusieurs
+                # types : une colonne créée là s'affiche sur tous ses membres,
+                # et c'est ainsi que « Responsables » apparaissait sur des
+                # notes. Sans type porteur (type adopté, type refusé, page),
+                # le propriétaire est la collection du type, pas celle où
+                # l'objet est rangé.
                 type_col=self.type_column(typkey,(typ or {}).get('name') or typkey,force=True)
-                if type_col not in cols: cols.append(type_col)
-            elif not cols and not bookmark and plan['selection']['kind'] in ('types','objects'):
+                if type_col and type_col not in cols: cols.append(type_col)
+            elif not cols and plan['selection']['kind'] in ('types','objects'):
                 type_col=self.type_column(typkey,(typ or {}).get('name') or typkey)
                 if type_col and type_col not in cols: cols.append(type_col)
             # La collection demandée sur la ligne du type naît quoi qu'il
@@ -2435,6 +2505,9 @@ class Engine(ResumeSupport):
                 continue
             if not self.guard_page(oid):continue
             props={} if is_bookmark(entries[oid],doc) else custom_properties(doc,metadata)
+            for dropped in identifier_properties(doc,metadata):
+                # Nothing disappears in silence: the key is named in the report.
+                r['issues'].add('Propriété sans nom à la source ignorée : '+dropped[:48])
             cols=member_cols.get(oid,[])
             for name,value in props.items():
                 fmt=source_format(name,value,metadata)
