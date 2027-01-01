@@ -116,17 +116,17 @@ class ResumeSupport:
             rows=data.get('records');count=data.get('total')
             if (not isinstance(rows,list) or not isinstance(count,int) or isinstance(count,bool)
                     or count<0 or total is not None and count!=total):
-                raise APIError('Recherche de création incomplète : aucune nouvelle copie créée.')
+                raise APIError('Creation lookup incomplete: no new copy created.')
             total=count
             for row in rows:
                 if not isinstance(row,dict) or not row.get('id') or row['id'] in seen:
-                    raise APIError('Recherche de création incomplète : aucune nouvelle copie créée.')
+                    raise APIError('Creation lookup incomplete: no new copy created.')
                 seen.add(row['id'])
             records.extend(rows)
             more=bool(data.get('hasNext') or data.get('hasMore') or data.get('has_more'))
             if len(records)==total and not more:return records
             if not rows or len(records)>total or not more:
-                raise APIError('Recherche de création incomplète : aucune nouvelle copie créée.')
+                raise APIError('Creation lookup incomplete: no new copy created.')
 
     def verify_created_object(self, request, intent):
         """Match one recent, unchanged creation using its original request values."""
@@ -141,7 +141,7 @@ class ResumeSupport:
             except ValueError:return None
         started=instant(intent['at'])
         if started is None:return None
-        query=({'any.name':request['name']} if request['type']=='page' else
+        query=({'any.name':request['name']} if request['type']!='dataview' else
                {'$and':[{'any.type':'dataview'},{'dataview.host':request['host']}]})
         known=set(self.mapping.values()) | set(self.col_cache.values()) | set(self.view_hosts.values())
         recent=[]
@@ -149,11 +149,11 @@ class ResumeSupport:
             if record['id'] in known:continue
             values=record.get('any') or {}
             if values.get('type')!=request['type']:continue
-            if request['type']=='page' and values.get('name')!=request['name']:continue
+            if request['type']!='dataview' and values.get('name')!=request['name']:continue
             created=instant(record.get('createdAt'))
             if created is None:return None
             if created < started-timedelta(seconds=2):continue
-            if request['type']=='page':
+            if request['type']!='dataview':
                 collections=values.get('directCollections',values.get('collections',[]))
                 if not isinstance(collections,list):return None
                 if set(collections)!=set(request['collections']):continue
@@ -220,8 +220,11 @@ class ResumeSupport:
         if kind=='objects' and previous is None:self._new_target_ids.add(value)
         return value
 
-    def page_creation_request(self, name, collections, icon=None, template=False):
-        return {'type':'page','name':name,'collections':sorted(set([*collections,*(['template'] if template else [])])),
+    def page_creation_request(self, name, collections, icon=None, template=False, type_key='page'):
+        # Le type voyage dans l'empreinte : une reprise ne doit pas accepter
+        # comme « déjà créé » un objet né en page là où le miroir de types
+        # demande maintenant son vrai type.
+        return {'type':str(type_key or 'page'),'name':name,'collections':sorted(set([*collections,*(['template'] if template else [])])),
                 'icon':icon or None,'template':bool(template)}
 
     def resume_destination(self, target, create):
@@ -267,7 +270,7 @@ class ResumeSupport:
                 method='POST', body={'filter':{'id':{'$in':targets[offset:offset+200]}},
                                     'projection':{'id':1}, 'limit':200}, timeout=15)
             if data.get('hasMore') or data.get('has_more'):
-                raise APIError('Vérification des correspondances incomplète : reprise arrêtée.')
+                raise APIError('Incomplete identity verification: resume stopped.')
             present.update(row['id'] for row in data.get('records', []))
         for source, target_id in list(self.mapping.items()):
             if target_id not in present:
@@ -303,7 +306,7 @@ class ResumeSupport:
                                       any(ref in available for ref in row.get('pending_refs', []))):
                 entries[oid] = deepcopy(row['source'])
                 docs[oid] = deepcopy(row['document'])
-                reasons[oid] = ['Compléter les liens d’un import précédent']
+                reasons[oid] = ['Complete links from a previous import']
         self._source_docs = deepcopy(docs)
         self._source_entries = deepcopy(entries)
 
@@ -334,7 +337,7 @@ class ResumeSupport:
         path = '/v1/spaces/'+_segment(self.dest_sid)+'/objects/'+_segment(self.mapping[oid])
         record = local_get(self.target.port, path, timeout=15).get('record')
         if not isinstance(record, dict):
-            raise APIError('Objet cible non vérifiable : contenu conservé, reprise arrêtée.')
+            raise APIError('Cannot verify the destination object: content preserved; resume stopped.')
         body = local_get(self.target.port, path+'/editor/editor_blocks/markdown', timeout=15)
         result={'record':object_values(record), 'content':body.get('content', '')}
         root=self.view_hosts.get(self.mapping[oid])
@@ -347,14 +350,14 @@ class ResumeSupport:
             data=local_get(self.target.port,'/v1/spaces/'+_segment(self.dest_sid)+'/query',
                 method='POST',body={'objectId':root,'dataset':dataset,'limit':10000},timeout=15)
             if data.get('hasMore') or data.get('has_more'):
-                raise APIError('Vues cibles trop nombreuses pour être vérifiées intégralement : reprise arrêtée.')
+                raise APIError('Too many destination views to verify fully: resume stopped.')
             state[dataset]=sorted(({k:v for k,v in row.items() if not k.startswith('_')}
                                    for row in data.get('records',[])),key=lambda row:row['id'])
         return state
 
     def protect_page(self, oid):
         self._skip.add(oid)
-        self.results[oid]['issues'].add('Objet cible modifié depuis l’import : modifications manuelles conservées, reprise non appliquée')
+        self.results[oid]['issues'].add('Destination object changed since import: manual changes preserved; resume not applied')
         self.results[oid]['status'] = 'partial'
         self.report['resume']['protected'] += 1
 

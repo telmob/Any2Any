@@ -11,7 +11,6 @@ class OfflinePreviewTests(unittest.TestCase):
         cls.page = (ROOT / 'app' / 'static' / 'index.html').read_text(encoding='utf-8')
         cls.script = (ROOT / 'app' / 'static' / 'app.js').read_text(encoding='utf-8')
         cls.styles = (ROOT / 'app' / 'static' / 'style.css').read_text(encoding='utf-8')
-        cls.language = (ROOT / 'app' / 'static' / 'i18n.js').read_text(encoding='utf-8')
 
     def test_dialog_close_is_present_and_always_allowed_after_checks(self):
         self.assertIn('id="close-settings"', self.page)
@@ -25,14 +24,13 @@ class OfflinePreviewTests(unittest.TestCase):
         self.assertIn('chip.classList.toggle(\'api-failed\'', self.script)
         self.assertIn('workspace.inert=!ready;', self.script)
         self.assertIn('!apiReady() || !S.selection.kind', self.script)
-        self.assertIn("if(!apiReady())return toast('API indisponibles : import désactivé.');", self.script)
+        self.assertIn("if(!apiReady())return toast('APIs unavailable: import disabled.');", self.script)
         self.assertIn('.status-chip.api-failed', self.styles)
 
-    def test_offline_warning_translated_and_version_consistent(self):
-        self.assertIn('Anytype / Notion → Anytwo · Outil expérimental', self.page)
-        self.assertIn('APIs unavailable: preview only.', self.language)
-        self.assertIn('APIs nicht verfügbar: nur Vorschau.', self.language)
-        for path in ('README.md', 'README.en.md'):
+    def test_offline_warning_and_version_consistent(self):
+        self.assertIn('Anytype → Anytwo · Experimental tool', self.page)
+        self.assertIn('APIs unavailable: preview only.', self.page)
+        for path in ('README.md', 'README.md'):
             text = (ROOT / path).read_text(encoding='utf-8')
             self.assertNotRegex(text.splitlines()[0], r'v\d+\.\d+')
         self.assertIn("server_version = 'Any2AnyUI/' + VERSION", (ROOT / 'app' / 'server.py').read_text(encoding='utf-8'))

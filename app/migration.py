@@ -21,6 +21,7 @@ from source_views import SourceViews, source_value, MISSING, is_recent_widget_do
 from inline_views import instance_id, inline_markdown, inline_records, property_names
 from anytype_templates import Templates, is_template
 from anytype_resume import ResumeSupport, fingerprint
+from target_types import TypeMirror, decisions_from
 import html
 import json
 import mimetypes
@@ -28,7 +29,7 @@ import re
 import unicodedata
 from urllib.parse import quote, unquote, urlparse, parse_qs
 
-from api_clients import APIError, anytype_download, anytype_property_definitions
+from api_clients import APIError, FileUnavailable, anytype_download, anytype_property_definitions
 from anytwo_backend import (
                          create_space, create_collection, create_object, list_columns,
                          add_column, set_column_value, set_markdown, append_markdown,
@@ -51,12 +52,20 @@ SYSTEM |= {'source_object', 'sourceobject'}
 TEXT = {'paragraph':'', 'heading_1':'# ', 'heading_2':'## ', 'heading_3':'### ',
         'quote':'> ', 'bulleted_list_item':'- ', 'numbered_list_item':'1. '}
 KNOWN_UNSUPPORTED = {
-    'dataview': 'Collection / vue intégrée',
-    'table_of_contents': 'Table des matières',
-    'property': 'Propriété intégrée à la page',
+    'dataview': 'Embedded collection / view',
+    'table_of_contents': 'Table of contents',
+    'property': 'Inline page property',
     'bookmark': 'Bookmark enrichi',
 }
 FILE_TYPES = {'image', 'file', 'video', 'audio', 'pdf'}
+# The destination bin is a collection with a literal id, filed like any other.
+BIN_COLLECTION = 'bin'
+BIN_NOTICE = {'archived': 'Archived at the source: filed into the Anytwo bin',
+              'bin': 'In the bin at the source: filed into the Anytwo bin'}
+
+# Once this many files have failed to arrive, the source is no longer serving
+# file content: stop paying the timeout for every remaining file.
+UNAVAILABLE_FILES_GIVE_UP = 10
 
 # Anytype can return application/octet-stream (or a similarly generic MIME)
 # even for a recognizable CSV. In that case Anytwo may treat it as an untyped
@@ -161,13 +170,71 @@ INTERNAL_RECORD_PROPERTIES = frozenset({
     'header_relations_layout', 'set_of', 'order_id',
     'cover_id', 'cover_type', 'cover_x', 'cover_y', 'cover_scale',
     'icon_name', 'icon_option', 'plural_name', 'layout_width',
+    # Record identifiers Anytype keeps in the same map as user values. They
+    # name the record, never a column: imported, they become junk columns
+    # like `typeId` beside the real ones.
+    'type_id', 'object_type_id', 'template_id', 'relation_key', 'relation_format',
+    'restrictions', 'snippet', 'mentions', 'identity', 'global_name',
+    'space_dashboard_id', 'widgets', 'icon_image', 'icon_emoji',
+    'file_ext', 'file_mime_type', 'last_used_date', 'source_filepath',
+    'old_anytype_id',
 })
 # Anytype template internals that carry record settings rather than user values.
 TEMPLATE_SETTING_KEYS = frozenset({'default_template_id', 'default_type_id', 'default_view_type'})
 
 
 def _normalized_key(value):
-    return str(value or '').replace('-', '_').replace(' ', '_').casefold()
+    """Compare identifiers in one spelling: `typeId`, `type-id`, `type id`.
+
+    Anytype answers in camel case on some routes and in snake case on others.
+    Without folding the two, `typeId` matched no system key and travelled as a
+    user column.
+    """
+    text = str(value or '').replace('-', '_').replace(' ', '_')
+    text = re.sub(r'(?<=[a-z0-9])(?=[A-Z])', '_', text)
+    return text.casefold()
+
+
+# An Anytype relation key is a generated id; a human label never is.
+OPAQUE_KEY_RE = re.compile(r'(?:[0-9a-f]{24}|ba[a-z2-7]{30,})\Z')
+
+
+def opaque_identifier(value):
+    """True when this text is an Anytype id rather than something a user wrote.
+
+    Nobody names a column `66ed937037b20b3498391d95`. That is the key Anytype
+    generates for a relation, and the property vocabulary is what gives it a
+    name. When the vocabulary has no entry — a relation the source no longer
+    declares — the only column the import could create is one labelled with
+    the raw id, which is junk, so the value is kept out of the destination and
+    named in the report instead.
+    """
+    return bool(OPAQUE_KEY_RE.fullmatch(str(value or '').strip()))
+
+
+def resolved_label(name, vocabulary=None, doc=None):
+    """The label the import would give this property key."""
+    aliases = (doc or {}).get('property_internal_keys') or {}
+    vocab = vocabulary or {}
+    meta = (vocab.get(str(aliases.get(name) or name).casefold())
+            or vocab.get(str(name or '').casefold())
+            or vocab.get(_normalized_key(property_identity(doc, name))) or {})
+    return str(meta.get('name') or name or '')
+
+
+def unnamed_identifier_property(name, vocabulary=None, doc=None):
+    """True for a property the import could only label with a raw id."""
+    return opaque_identifier(resolved_label(name, vocabulary, doc))
+
+
+def identifier_properties(doc, vocabulary=None):
+    """Keys dropped for having no name but an id — reported, never silent."""
+    props = (doc or {}).get('properties')
+    if not isinstance(props, dict):
+        return []
+    return sorted(str(key) for key, value in props.items()
+                  if value is not None and not internal_property(key, vocabulary, doc)
+                  and unnamed_identifier_property(key, vocabulary, doc))
 
 
 def property_identity(doc, name):
@@ -270,7 +337,8 @@ def custom_properties(doc, vocabulary=None):
     props = doc.get('properties')
     if not isinstance(props, dict): return {}
     return {str(key): value for key, value in props.items()
-            if not internal_property(key, vocabulary, doc) and value is not None}
+            if not internal_property(key, vocabulary, doc) and value is not None
+            and not unnamed_identifier_property(key, vocabulary, doc)}
 
 
 def is_bookmark(obj, doc=None):
@@ -281,6 +349,18 @@ def is_bookmark(obj, doc=None):
         source.get('type'),source.get('layout'),detail.get('type'),
         detail.get('layout'),raw.get('type'),raw.get('layout')))
 
+
+
+def icon_file_id(icon):
+    """File backing an object icon, in either spelling Anytype uses.
+
+    A picture icon arrives as format 'image' and a favicon as format
+    'file'. Both are an image file the destination can carry: reading one
+    spelling only is what dropped every bookmark favicon.
+    """
+    if not isinstance(icon, dict) or icon.get('format') not in ('image', 'file'):
+        return None
+    return icon.get('file') or icon.get('object_id') or None
 
 
 def bookmark_url(doc):
@@ -343,7 +423,7 @@ def select_scope(inv, plan):
     elif kind == 'collection':
         cid = selection.get('collection_id')
         col = next((c for c in inv['collections'] if c['id'] == cid), None)
-        if not col: raise APIError('Collection source inconnue (rechargez l’espace).')
+        if not col: raise APIError('Unknown source collection (reload the space).')
         selected_cols = [col]
         roots = inv['members'].get(cid, [])[:]
         for item in roots: reasons[item['id']] = [f'Sélectionné via la collection « {col["name"]} »']
@@ -361,17 +441,19 @@ def select_scope(inv, plan):
         if not ids or len(roots) != len(ids): raise APIError('Objet source introuvable.')
         for item in roots: reasons[item['id']] = ['Sélectionné individuellement']
     else:
-        raise APIError('Sélection source manquante.')
+        raise APIError('Missing source selection.')
+    if not plan.get('import_archived', True):
+        roots = [item for item in roots if not item.get('state')]
     unique = {}
     for item in roots: unique[item['id']] = item
     if target.get('space_mode') not in ('existing', 'create') or not target.get('space_name'):
         raise APIError('Espace cible invalide.')
     if target.get('space_mode') == 'existing' and not target.get('space_id'):
-        raise APIError('ID de l’espace cible manquant.')
+        raise APIError('Missing target space ID.')
     return list(unique.values()), reasons, selected_cols
 
 
-def discover_documents(source, sid, inv, selected, reasons, follow, view_sources=None, check=lambda:None, progress=lambda message:None):
+def discover_documents(source, sid, inv, selected, reasons, follow, view_sources=None, check=lambda:None, progress=lambda message:None, keep_hidden=True):
     view_sources=view_sources or SourceViews(source,sid,inv)
     indexed = {item['id']:item for item in inv['all'] if not is_conversation(item)}
     # Also reference collection entities by name; they are not imported as pages.
@@ -388,22 +470,27 @@ def discover_documents(source, sid, inv, selected, reasons, follow, view_sources
             continue
         oid = obj['id']
         if oid in entries or oid in ignored: continue
+        if obj.get('state') and not keep_hidden:
+            # Archived with the option off: out of the selection and out of the
+            # links followed from it, so nothing drags it back in.
+            ignored.add(oid)
+            continue
         entries[oid] = obj
         if len(entries) == 1 or len(entries) % 25 == 0:
-            progress(f'Lecture Anytype : {len(entries)} objet(s), {len(queue)} en attente…')
+            progress(f'Reading Anytype: {len(entries)} object(s), {len(queue)} queued…')
         try:
             doc = view_sources.document(oid)
-            if not isinstance(doc, dict): raise APIError('Réponse objet non JSON.')
+            if not isinstance(doc, dict): raise APIError('Object response is not JSON.')
             if is_recent_widget_document(doc,obj):
                 ignored.add(oid)
                 entries.pop(oid)
                 continue
             if is_conversation(doc):
-                problems.append((oid, 'Chat / discussion ignoré (non importable)'))
+                problems.append((oid, 'Chat / discussion skipped (not importable)'))
                 continue
             docs[oid] = doc
         except (APIError, ValueError) as e:
-            problems.append((oid, f'Lecture de la source impossible : {e}'))
+            problems.append((oid, f'Cannot read the source: {e}'))
             continue
         structural=set()
         for block in doc.get('blocks') or []:
@@ -422,18 +509,39 @@ def discover_documents(source, sid, inv, selected, reasons, follow, view_sources
                             reasons.setdefault(ref,[]).append(f'Document de la vue intégrée de « {obj["name"]} »')
                             queue.append(indexed[ref]); queued.add(ref)
             except (APIError,UnsupportedView,ValueError,TypeError,KeyError) as exc:
-                problems.append((oid,'Documents de vue intégrée non résolus : '+str(exc)))
+                problems.append((oid,'Inline view documents could not be resolved: '+str(exc)))
         links = identify_links(doc, all_ids, oid)-structural
         for ref in sorted(links):
             if ref in ignored or ref in entries or ref in queued: continue
             if ref not in indexed:
-                problems.append((oid, f'Référence vers une collection / un objet non migrable : {ref}'))
+                problems.append((oid, f'Reference to a collection / object that cannot be migrated: {ref}'))
             elif is_conversation(indexed[ref]):
-                problems.append((oid, 'Lien vers un chat / une discussion non importé'))
+                problems.append((oid, 'Link to a chat / discussion not imported'))
             elif follow:
                 reasons.setdefault(ref, []).append(f'Lié à « {obj["name"]} »')
                 queue.append(indexed[ref]); queued.add(ref)
     return entries, docs, problems
+
+
+def block_file_id(block):
+    """The file object a file block points at, in every spelling Anytype uses.
+
+    Some builds answer `object_id`, others `target_object_id`, others nest
+    the file under `file`. Reading only the first spelling left the block
+    without an id: the body said "file not imported" and the file itself
+    turned up later on the page of files without an object.
+    """
+    nested = block.get('file') if isinstance(block.get('file'), dict) else {}
+    for source in (block, nested):
+        for field in ('object_id', 'objectId', 'target_object_id', 'targetObjectId', 'hash'):
+            value = source.get(field)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ''
+
+
+# Source properties that name the object a file was added to.
+FILE_OWNER_PROPERTIES = ('backlinks', 'created_in_context', 'createdInContext')
 
 
 def reference_link(ref, mapping, target_sid, names):
@@ -450,20 +558,23 @@ def replace_inline_links(text, mapping, sid, names, issues):
         label = html.unescape(match.group(3)).strip() or str(names.get(oid) or oid)
         uri = reference_link(oid, mapping, sid, names)
         if not uri:
-            issues.add('Mention vers un objet non importé')
+            issues.add('Mention of an object that was not imported')
             return label
         return titled_link(label, uri)
     text = INLINE_MENTION_RE.sub(mention, str(text))
     # AnyBlock inline links use Markdown with anytype://object?objectId=<id>.
     def old_url(m):
+        label = m.group(1)
         params = parse_qs(m.group(2).replace(r'\&', '&'))
         oid = (params.get('objectId') or [''])[0]
         new = reference_link(oid, mapping, sid, names)
         if not new:
-            issues.add('Lien vers un objet non importé')
-            return m.group(0)
-        return m.group(1) + new + ')'
-    text = re.sub(r'(\]\()anytype://object\?([^\s)]+)\)', old_url, text)
+            # An anytype:// address is dead in the destination: keep the
+            # words and drop the link, exactly like an unmapped mention.
+            issues.add('Link to an object that was not imported')
+            return label or str(names.get(oid) or '')
+        return '[' + label + '](' + new + ')'
+    text = re.sub(r'\[([^\]]*)\]\(anytype://object\?([^\s)]+)\)', old_url, text)
     return text
 
 
@@ -492,7 +603,7 @@ def _nested_fragment(blocks, mapping=None, sid=None, names=None, issues=None,
         elif kind=='code':
             pieces.append('<pre><code>'+html.escape(str(block.get('text') or ''))+'</code></pre>')
         elif kind in FILE_TYPES:
-            fid=str(block.get('object_id') or block.get('hash') or '')
+            fid=block_file_id(block)
             name=str(block.get('name') or kind)
             if files_allowed and file_import and fid:
                 try:
@@ -504,10 +615,10 @@ def _nested_fragment(blocks, mapping=None, sid=None, names=None, issues=None,
                     size=f' style="width:{width}%;max-width:100%"' if width and width<=100 else f' style="width:{width}px;max-width:100%"' if width else ' style="max-width:100%"'
                     pieces.append(f'<img src="{uri}" alt="{label}"{size}>' if kind=='image' else file_anchor_html(imported,name))
                 except APIError as exc:
-                    issues.add('Fichier imbriqué non importé : '+str(exc))
+                    issues.add('Nested file not imported: '+str(exc))
                     pieces.append('<p>'+page_text('notice.file_skipped',name=html.escape(name))+'</p>')
             else:
-                issues.add('Fichier imbriqué non importé (indisponible ou option désactivée)')
+                issues.add('Nested file not imported (unavailable or option disabled)')
                 pieces.append('<p>'+page_text('notice.file_skipped',name=html.escape(name))+'</p>')
         elif kind in ('row','column','group','table_row','table_cell'):
             nested=block.get('blocks') or block.get('children') or []
@@ -524,7 +635,7 @@ def _nested_fragment(blocks, mapping=None, sid=None, names=None, issues=None,
             md=render_blocks({'blocks':[block]},mapping,sid,names,files_allowed,file_import,issues,rich_mode=False)
             pieces.append('<div>'+inline_html(md)+'</div>')
         if block.get('background_color') or block.get('backgroundColor'):
-            issues.add("Couleur d’arrière-plan de bloc")
+            issues.add("Block background color")
     return ''.join(pieces)
 
 
@@ -651,6 +762,16 @@ def bookmark_block_url(block):
     return None
 
 
+def bookmark_block_ref(block):
+    """Source object a bookmark block points at, if the block carries one."""
+    for container in (block, block.get('bookmark'), block.get('fields'), block.get('data')):
+        if not isinstance(container,dict):continue
+        for field in ('object_id','objectId','target_object_id','targetObjectId'):
+            ref=container.get(field)
+            if isinstance(ref,str) and ref.strip():return ref.strip()
+    return None
+
+
 def bookmark_block_title(block, names, fallback):
     # Anytype's embedded bookmark block often lacks a title, but points at
     # an object whose name is returned by the space inventory.
@@ -669,6 +790,96 @@ def bookmark_block_title(block, names, fallback):
     return fallback
 
 
+# An Anytype template body carries instruction lines such as "Insert new
+# content or reference an existing one (@)". Every object created from the
+# template keeps a copy; 240 of them had to be deleted by hand after the
+# December 2026 migration. The (@) marker ending a short line is the
+# signature, whatever the language of the source interface.
+TEMPLATE_HINT_MARK = re.compile(r'(?:[\s*_:·—–-]|\*\*)*\(@\)\s*$')
+# A heading carries a real label before the marker; an instruction line is a
+# paragraph and holds nothing else.
+TEMPLATE_HINT_LABELS = {'heading_1', 'heading_2', 'heading_3',
+                        'toggle_heading_1', 'toggle_heading_2', 'toggle_heading_3'}
+
+
+def clean_template_hints(blocks, issues):
+    """Remove the template instruction lines copied into every object."""
+    cleaned = []
+    for block in blocks:
+        text = block.get('text') if isinstance(block, dict) else None
+        if not isinstance(text, str) or len(text) > 200 or not text.rstrip().endswith('(@)'):
+            cleaned.append(block)
+            continue
+        kept = TEMPLATE_HINT_MARK.sub('', text).strip()
+        if kept.count('**') % 2:
+            kept = kept.removesuffix('**').removeprefix('**').strip()
+        if kept and str(block.get('type') or '') in TEMPLATE_HINT_LABELS:
+            cleaned.append({**block, 'text': kept})
+            issues.add('Anytype template instruction marker removed')
+        else:
+            issues.add('Anytype template instruction line removed')
+    return cleaned
+
+
+# An Anytype object with the Note layout carries no title of its own: the
+# client shows the first block of the body as its name. Imported as is, the
+# object lands nameless — 141 objects called "(Sans titre)" in the January
+# 2027 test import — and the title stays duplicated in the body. The title is
+# lifted back out, exactly where the source reads it.
+TITLE_BLOCKS = {'paragraph', 'heading_1', 'heading_2', 'heading_3', 'quote',
+                'bulleted_list_item', 'numbered_list_item'}
+# Names the source itself hands over when the object has none, in the
+# languages the list endpoint can answer in.
+UNTITLED_NAMES = {'', '(sans titre)', 'sans titre', '(untitled)', 'untitled',
+                  '(ohne titel)', 'ohne titel', '(sem titulo)', 'sem titulo'}
+# A title longer than this is a paragraph, not a name: it stays in the body.
+TITLE_MAX = 120
+INLINE_MARKS = re.compile(r'\*\*|~~|`|__')
+
+
+def untitled(name) -> bool:
+    """True when the name is the placeholder a source without one returns."""
+    text = unicodedata.normalize('NFKD', str(name or '')).encode('ascii', 'ignore').decode()
+    return text.strip().casefold() in UNTITLED_NAMES
+
+
+def plain_title(text: str) -> str:
+    """The text of a block as a name: no markup, no link syntax, one line."""
+    text = re.sub(r'\[([^\]]*)\]\([^)\s]*\)', r'\1', str(text or ''))
+    text = INLINE_MARKS.sub('', text).replace('\u200b', '')
+    return re.sub(r'\s+', ' ', text).strip(' *_#>-').strip()
+
+
+def lifted_title(doc):
+    """(title, body without it) for a nameless object, else (None, body).
+
+    Only a text block at the root of the body can become the name, and only
+    when the whole block fits in one: half a paragraph as a title, with the
+    other half left in the body, would cut text instead of moving it.
+    """
+    blocks = doc.get('blocks')
+    if not isinstance(blocks, list):
+        return None, blocks
+    for index, block in enumerate(blocks):
+        if not isinstance(block, dict) or str(block.get('type') or '') not in TITLE_BLOCKS:
+            return None, blocks
+        text = block.get('text')
+        if not isinstance(text, str):
+            return None, blocks
+        if not plain_title(text):
+            continue            # an empty paragraph is spacing, not the title
+        try:
+            if int(block.get('indent', 0) or 0) > 0:
+                return None, blocks
+        except (TypeError, ValueError):
+            pass
+        title = plain_title(text)
+        if len(title) > TITLE_MAX:
+            return None, blocks
+        return title, blocks[:index] + blocks[index + 1:]
+    return None, blocks
+
+
 def promote_nested_tocs(blocks, issues):
     """Place native TOCs after the enclosing root block without flattening its content."""
     result=[];pending=[]
@@ -680,7 +891,7 @@ def promote_nested_tocs(blocks, issues):
             result.extend(pending);pending=[]
         if depth > 0 and block.get('type') in ('table_of_contents','tableOfContents'):
             pending.append({**block,'indent':0})
-            issues.add('Sommaire déplacé après son bloc englobant pour conserver le composant natif dynamique Anytwo')
+            issues.add('Table of contents moved after its enclosing block to preserve the native dynamic Anytwo component')
         else:
             result.append(block)
     return result+pending
@@ -705,10 +916,10 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
         if typ in TEXT or typ == 'checkbox' or typ.startswith('toggle'):
             cleaned = remove_unsupported_inline(txt, keep_underline)
             if cleaned != txt:
-                issues.add('Soulignement/exposant/indice non pris en charge par l’import Markdown Anytwo : texte conservé sans balises')
+                issues.add('Underline/superscript/subscript not supported by the Anytwo Markdown import: text kept without tags')
             txt = cleaned
         if block.get('background_color') or block.get('backgroundColor'):
-            issues.add("Couleur d’arrière-plan de bloc")
+            issues.add("Block background color")
         def render_children(children):
             return render_blocks({'blocks':children},mapping,sid,names,files_allowed,file_import,issues,rich_mode=rich_mode,native_embeds=native_embeds,keep_underline=keep_underline)
         if typ in ('toggle','toggle_heading_1','toggle_heading_2','toggle_heading_3') and rich_mode:
@@ -720,7 +931,7 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
             if markup:
                 lines.append(markup);i+=consumed-1
             else:
-                issues.add('Disposition en colonnes non reconstructible : contenu conservé en séquence')
+                issues.add('Column layout not rebuilt: content kept in sequence')
         elif typ in TEXT:
             prefix = TEXT[typ]
             if typ == 'quote': prefix = '> '
@@ -733,7 +944,7 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
             lang = re.sub('[^a-zA-Z0-9_+-]', '', str(block.get('language') or ''))
             lines.append(f'```{lang}\n{block.get("text") or ""}\n```')
         elif typ in ('callout','toggle','toggle_heading_1','toggle_heading_2','toggle_heading_3'):
-            if typ != 'callout': issues.add('Blocs repliables (repliage perdu)')
+            if typ != 'callout': issues.add('Toggle blocks (collapsing lost)')
             symbol = (block.get('icon') or {}).get('emoji', 'ℹ️') if isinstance(block.get('icon'), dict) else 'ℹ️'
             lines.append(f'{pad}> {symbol} {txt}' if typ=='callout' else pad+'**'+txt+'**')
         elif typ == 'divider': lines.append('---')
@@ -742,16 +953,16 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
             if markup:
                 lines.append(markup)
                 i+=consumed-1
-                issues.add('Colonnes préservées en HTML (rendu à vérifier dans Anytwo)')
+                issues.add('Columns preserved as HTML (rendering to check in Anytwo)')
             else:
-                issues.add('Disposition en colonnes simplifiée')
+                issues.add('Column layout simplified')
         elif typ in ('column','group'):
             # A column/group without its parent row cannot be reconstructed.
-            issues.add('Disposition en colonnes simplifiée')
+            issues.add('Column layout simplified')
         elif typ in ('video','bookmark') and rich_mode and youtube_markdown(block.get('url') or ''):
             lines.append(youtube_markdown(block['url'],str(block.get('id') or i),page_text('label.youtube')))
         elif typ in FILE_TYPES:
-            fid = str(block.get('object_id') or block.get('hash') or '')
+            fid = block_file_id(block)
             name = str(block.get('name') or (typ+' '+fid[:10]))
             if fid and files_allowed:
                 try:
@@ -761,10 +972,10 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
                         lines.append(image_markdown(uri,name,image_width(block,uri,issues)))
                     else:lines.append(file_html(uri,name))
                 except (APIError, ValueError) as e:
-                    issues.add(f'Fichier indisponible : {name} ({e})')
+                    issues.add(f'File unavailable: {name} ({e})')
                     lines.append(notice('notice.file_skipped',name=name)+'.')
             else:
-                issues.add('Fichiers non importés'+(' (option désactivée)' if not files_allowed else ' (identifiant absent)'))
+                issues.add('Files not imported'+(' (option disabled)' if not files_allowed else ' (identifiant absent)'))
                 lines.append(notice('notice.file_skipped',name=name)+'.')
         elif typ == 'link':
             oid = str(block.get('object_id') or '')
@@ -772,18 +983,25 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
             uri = reference_link(oid, mapping, sid, names)
             if uri: lines.append(f'[{name}]({uri})')
             else:
-                issues.add('Lien vers un objet non importé')
+                issues.add('Link to an object that was not imported')
                 lines.append(notice('notice.link_not_rebuilt',name=name))
         elif typ == 'bookmark':
-            issues.add('Bookmark enrichi non reproduit')
+            # An Anytype bookmark block renders an *object*. Linking that object
+            # keeps the card and the backlink; the bare web URL loses both.
             url = bookmark_block_url(block) or ''
-            title=bookmark_block_title(block,names,url)
-            lines.append(titled_link(title,url) if url else notice('notice.bookmark_no_url'))
+            ref = bookmark_block_ref(block)
+            title = bookmark_block_title(block,names,url)
+            uri = reference_link(ref, mapping, sid, names) if ref else None
+            if uri:
+                lines.append(titled_link(names.get(str(ref)) or title or url or ref, uri))
+            else:
+                issues.add('Bookmark enrichi non reproduit')
+                lines.append(titled_link(title,url) if url else notice('notice.bookmark_no_url'))
         elif typ in ('table_of_contents','tableOfContents'):
-            issues.add('Table des matières non reproduite')
+            issues.add('Table of contents not reproduced')
             lines.append(notice('notice.toc_dynamic'))
         elif typ == 'property':
-            issues.add('Propriété intégrée à la page non reproduite')
+            issues.add('Property embedded in the page not reproduced')
             field = block.get('key') or block.get('property') or '(inconnue)'
             value = (doc.get('properties') or {}).get(field, '')
             lines.append(notice('notice.property_block',field=field) +
@@ -800,7 +1018,7 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
             if block.get('failed'):
                 lines.append(notice('notice.views'))
         elif typ == 'dataview':
-            issues.add('Collection / vue intégrée non reproduite')
+            issues.add('Embedded collection / view not reproduced')
             lines.append(notice('notice.collection_view'))
         elif typ == 'table':
             markup=rich_table(block,issues,mapping,sid,names,files_allowed,file_import) if rich_mode else None
@@ -826,9 +1044,9 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
                     for ri,row in enumerate(values):
                         lines.append('| '+' | '.join(x.replace('|','\\|').replace('\n',' ') for x in (row+['']*(width-len(row))))+' |')
                         if ri==0:lines.append('| '+' | '.join(['---']*width)+' |')
-                    issues.add('Tableau converti en Markdown (structure enrichie non garantie)')
+                    issues.add('Table converted to Markdown (rich structure not guaranteed)')
                 else:
-                    issues.add('Tableau complexe non reproduit')
+                    issues.add('Complex table not reproduced')
                     lines.append(notice('notice.table_complex'))
         elif typ in ('embed','equation'):
             content = str(block.get('text') or block.get('url') or '')
@@ -836,19 +1054,19 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
             if processor in ('latex','mermaid','graphviz','chart','kroki','excalidraw','drawio'):
                 lang = 'math' if processor=='latex' else processor
                 lines.append('```'+lang+'\n'+content+'\n```')
-                issues.add(f'Rendu intégré « {processor} » remplacé par son code source')
+                issues.add(f'Embedded “{processor}” rendering replaced by its source code')
             elif rich_mode and youtube_markdown(content):
                 lines.append(youtube_markdown(content,str(block.get('id') or i),page_text('label.youtube')))
             elif content.startswith(('https://','http://')):
                 lines.append(f'[{page_text("label.embed_processor",processor=processor)}]({content})')
-                issues.add(f'Intégration externe « {processor} » remplacée par un lien')
+                issues.add(f'External “{processor}” embed replaced by a link')
             else:
-                issues.add(f'Intégration « {processor} » non reproduite')
+                issues.add(f'“{processor}” embed not reproduced')
                 lines.append(notice('notice.embed'))
         elif typ in ('title','description','featured_properties','icon','chat','widget'):
-            issues.add('Bloc système ou widget non reproduit')
+            issues.add('System block or widget not reproduced')
         else:
-            issues.add(f'Bloc inconnu « {typ or "sans type"} »')
+            issues.add(f'Unknown block “{typ or "sans type"}”')
             lines.append(notice('notice.block_unsupported',type=typ))
             # Preserve the raw data, rather than silently throwing it away.
             lines.append('```json\n'+json.dumps(block,ensure_ascii=False,indent=2)+'\n```')
@@ -893,7 +1111,7 @@ def write_markdown_with_embeds(target, sid, oid, markdown, native_embeds, issues
         replacement=youtube_markdown(embed.get('url',''),str(index),page_text('label.youtube'))
         if replacement is None:
             replacement=titled_link(page_text('label.embed'),embed.get('url',''))
-            issues.add('Intégration non reconnue : lien externe de remplacement')
+            issues.add('Unrecognized embed: external replacement link')
         markdown=markdown.replace(f'ANYTWO_NATIVE_EMBED_{index:04d}_PLACEHOLDER',replacement)
     return (writer or set_markdown)(target,sid,oid,markdown)
 
@@ -924,7 +1142,7 @@ def column_shape(fmt, value, issues):
         if all(isinstance(x,str) for x in vals):
             options = {slug(x, x): {'name':x} for x in vals}
             return 'array', {'type':'choice','options':options,'config':{'multiple':fmt=='multi_select'}}, list(options)
-    issues.add(f'Propriété « {fmt} » conservée en texte (format non transposable)')
+    issues.add(f'Property “{fmt}” kept as text (format cannot be mapped)')
     return 'string', {'type':'longtext'}, json.dumps(value,ensure_ascii=False) if not isinstance(value,str) else value
 
 
@@ -960,7 +1178,9 @@ def declared_properties(type_document, vocabulary):
         identity=str(raw.get('internal_key') or meta.get('internal_key') or meta.get('key') or meta.get('id') or key)
         label = str(raw.get('name') or meta.get('name') or key)
         if (internal_record_property(identity) or internal_property(identity, vocabulary)
-                or key.casefold() in seen):
+                or key.casefold() in seen or opaque_identifier(label)):
+            # A declared property the vocabulary cannot name would become a
+            # column labelled with its raw id: skip it, never invent a name.
             continue
         fmt = str(raw.get('format') or meta.get('format') or 'text').casefold()
         options = raw.get('options') or meta.get('options') or []
@@ -1003,11 +1223,26 @@ class Engine(ResumeSupport):
         self.created_columns=[]
         self.property_previews={}
         self.type_names={str(t.get('key')):t.get('name') for t in inventory['types']}
+        # Le vocabulaire de la source sert aussi à choisir le glyphe du type
+        # miroir : la mise en page déclarée parle quand le nom ne dit rien.
+        self.type_layouts={str(t.get('key')):str(t.get('layout') or '') for t in inventory['types']}
+        self.type_emojis={}
+        # Nom déjà donné à un template, par clé de type source : un type qui a
+        # plusieurs templates ne peut pas les nommer tous pareil.
+        self.template_labels={}
+        self.types=None
+        self._bookmark_type=None
+        self.native_bookmarks=set()
+        self.type_warnings=set()
+        self.type_mirror_detail=''
         self.source_views=SourceViews(source,self.sid,inventory)
         self.collection_documents={}
         self.view_reports=[]
         self.view_hosts={}
         self.widget_warnings = set()
+        self.general_warnings = set()
+        self.unavailable_files = set()
+        self.files_degraded = False
         self.language=language(plan.get('language'))
         self.templates = Templates(self)
         self.type_defs={}; self.collection_reports=[]; self.results={}; self.report={'status':'running','objects':[],'errors':[], 'warnings':{},'created':{}}
@@ -1020,10 +1255,12 @@ class Engine(ResumeSupport):
         issues=Counter(issue for r in self.results.values() for issue in r['issues'])
         issues.update(issue for cr in self.collection_reports for issue in cr['issues'])
         issues.update(self.widget_warnings)
+        issues.update(self.general_warnings)
         issues.update(self.templates.warnings)
+        issues.update(self.type_warnings)
         if error:
             self.report['errors'].append(str(error))
-        self.report['status']=status or ('done' if not counters['error'] and not counters['partial'] and not self.widget_warnings and not self.templates.warnings else 'partial')
+        self.report['status']=status or ('done' if not counters['error'] and not counters['partial'] and not self.widget_warnings and not self.general_warnings and not self.templates.warnings and not self.type_warnings else 'partial')
         self.report.update(source='anytype',source_space=self.sid,target_space=self.dest_sid)
         self.report['objects']=[{'name':r['name'],'source_id':oid,'target_id':r['target_id'],
                                  'object_type':self._source_entries.get(oid,{}).get('type','page'),
@@ -1078,7 +1315,7 @@ class Engine(ResumeSupport):
                 delete_column(self.target, self.dest_sid, cid, prop_id)
             except (APIError, ValueError, TypeError) as exc:
                 self.report.setdefault('artifact_warnings', []).append(
-                    f'Colonne technique « {column["label"]} » non supprimée : {exc}')
+                    f'Bookkeeping column “{column["label"]}” not removed: {exc}')
                 continue
             removed.append({'name': column['label'], 'collection_id': cid, 'property_id': prop_id})
         return removed
@@ -1135,13 +1372,205 @@ class Engine(ResumeSupport):
         try:
             return add_overview_widgets(self.target, self.dest_sid, list(widgets.values()))
         except (APIError, KeyError, TypeError, ValueError) as exc:
-            self.widget_warnings.add('Widgets Overview non confirmés : '+str(exc))
+            self.widget_warnings.add('Overview widgets not confirmed: '+str(exc))
             return []
+
+    def import_favorites(self, entries, *, write=True):
+        """Star in Anytwo what the source had starred, at the account level.
+
+        Favourites are not a property of the imported space: they are a list
+        of the account, shared by every space. Only an object that really
+        entered the import can be starred, and the count the source announced
+        goes to the report either way — with the option off, the dry run and
+        the report still say how many the source held.
+        """
+        from anytwo_backend import add_account_favorites
+
+        read_starred = getattr(self.source, 'starred', None)
+        if read_starred is None:
+            return []
+        try:
+            starred = read_starred(self.sid)
+        except APIError as exc:
+            self.general_warnings.add('Favoris de la source non lus : '+str(exc))
+            return []
+        self.report['favorites_announced'] = len(starred)
+        wanted = []
+        for source_id in starred:
+            target = self.mapping.get(source_id)
+            if not target:
+                continue
+            item = entries.get(source_id) or self._source_entries.get(source_id) or {}
+            wanted.append({'source_id': source_id, 'target_id': target,
+                           'name': str(item.get('name') or '')})
+        if not wanted or not write:
+            return []
+        try:
+            return add_account_favorites(self.target, self.dest_sid, wanted)
+        except (APIError, KeyError, TypeError, ValueError) as exc:
+            self.general_warnings.add('Favoris non repris : '+str(exc))
+            return []
+
+    def file_transferred(self, fid):
+        """True when this file already travelled, in this run or a previous one."""
+        if (self.dest_sid, fid) in self.upload_cache:
+            return True
+        return bool(self.journal.get('files', fid)) if self.journal else False
+
+    def file_owner(self, fid):
+        """The imported object this source file belongs to, or None.
+
+        Anytype records, on the file object itself, which objects link to it
+        (`backlinks`) and in which object it was uploaded. The first one that
+        was imported as an ordinary object is the owner.
+        """
+        try:
+            detail = self.source.object_detail(self.sid, fid)
+        except (APIError, AttributeError, ValueError, TypeError):
+            return None
+        props = detail.get('properties') if isinstance(detail, dict) else None
+        if not isinstance(props, dict):
+            return None
+        rows = getattr(self.templates, 'rows', {}) or {}
+        for field in FILE_OWNER_PROPERTIES:
+            values = props.get(field)
+            values = values if isinstance(values, list) else [values]
+            for value in values:
+                if isinstance(value, dict):
+                    value = value.get('id') or value.get('object_id')
+                if (isinstance(value, str) and value in self.mapping and value in self.results
+                        and value not in rows and value not in self.collection_documents
+                        and self.results[value].get('target_id')):
+                    return value
+        return None
+
+    def reattach_file(self, row):
+        """Put a file the sweep found back into the object that owns it."""
+        if not self.plan.get('files') or self.files_degraded:
+            return False
+        fid = row['id']
+        owner = self.file_owner(fid)
+        if not owner:
+            return False
+        result = self.results[owner]
+        try:
+            uri = self.add_file(owner, fid, row.get('name') or '', None)
+        except (FileUnavailable, APIError) as exc:
+            result['issues'].add('File not recovered: ' + str(row.get('name') or fid)[:80])
+            return False
+        label = getattr(uri, 'name', '') or row.get('name') or fid
+        markup = (image_markdown(uri, label) if str(getattr(uri, 'mime', '')).startswith('image/')
+                  else file_html(uri, label))
+        try:
+            append_markdown(self.target, self.dest_sid, result['target_id'], markup)
+        except APIError as exc:
+            result['issues'].add('File attached but not shown in the body: ' + str(exc))
+        self.report.setdefault('reattached_files', []).append(
+            {'source_id': fid, 'name': label, 'object_id': owner,
+             'target_id': str(uri).rsplit('/', 1)[-1]})
+        return True
+
+    def import_orphan_files(self):
+        """Bring down the source files that no imported object points at.
+
+        A file reaches the destination today only because a block, a
+        property, an icon or a cover names it. Everything else stays in the
+        source without a word: measured on 2026-12-31, a space of 985
+        objects holds 3305 file objects, and a faithful import of it moved
+        2528. The rest are gathered on one destination page, because in
+        Anytwo a file always belongs to an object.
+
+        Only a whole-space import may call a file orphaned: under a
+        collection, a type or an object selection, a file left behind was
+        simply not selected.
+        """
+        if not self.plan.get('files'):
+            return []
+        if (self.plan.get('selection') or {}).get('kind') != 'space':
+            return []
+        read_files = getattr(self.source, 'file_objects', None)
+        if read_files is None:
+            return []
+        try:
+            rows = read_files(self.sid)
+        except APIError as exc:
+            self.general_warnings.add('Fichiers sans objet non listés : '+str(exc))
+            return []
+        self.report['orphan_files_announced'] = len(rows)
+        pending = [row for row in rows if row.get('id') and not self.file_transferred(row['id'])]
+        # A file that an imported object points at is not an orphan: it goes
+        # into that object, and only the rest reaches the page of its own.
+        pending = [row for row in pending if not self.reattach_file(row)]
+        self.report['orphan_files_pending'] = len(pending)
+        if not pending or not self.plan.get('orphan_files', True):
+            # With the option off the count is still reported: the dry run and
+            # the report say how many the source holds without writing one.
+            return []
+        key = 'orphan-files'
+        name = page_text('label.orphan_files')
+        self.results[key] = {'name': name, 'source_id': key, 'target_id': None,
+                             'reason': ['Source files without an imported object'],
+                             'issues': set(), 'errors': [], 'status': 'pending'}
+        self._source_entries[key] = {'id': key, 'name': name, 'type': 'page'}
+        self._source_docs[key] = {'id': key, 'name': name, 'blocks': []}
+        try:
+            self.mapping[key] = self.create_once(
+                'objects', key, lambda: create_object(self.target, self.dest_sid, name, []),
+                request=self.page_creation_request(name, []))
+        except APIError as exc:
+            self.results.pop(key, None)
+            self.general_warnings.add('Page des fichiers sans objet non créée : '+str(exc))
+            return []
+        result = self.results[key]
+        result['target_id'] = self.mapping[key]
+        result['status'] = 'created'
+        self.prepare_page(key)
+        if key in self._skip:
+            return self.report.get('orphan_files', [])
+        imported = []
+        for index, row in enumerate(pending, 1):
+            self.check()
+            if index == 1 or index % 25 == 0:
+                self.progress(f'Files without an object: {index}/{len(pending)}…')
+            try:
+                uri = self.add_file(key, row['id'], row.get('name') or '', None)
+            except (FileUnavailable, APIError) as exc:
+                result['issues'].add('Fichier sans objet non récupéré : '
+                                     + str(row.get('name') or row['id'])[:80])
+                self.report.setdefault('orphan_files', []).append(
+                    {'source_id': row['id'], 'name': row.get('name') or '',
+                     'target_id': None, 'status': 'error', 'error': str(exc)})
+                if self.files_degraded:
+                    break
+                continue
+            label = getattr(uri, 'name', '') or row.get('name') or row['id']
+            entry = {'source_id': row['id'], 'name': label,
+                     'target_id': str(uri).rsplit('/', 1)[-1], 'status': 'imported',
+                     'markdown': file_html(uri, label)}
+            imported.append(entry)
+            self.report.setdefault('orphan_files', []).append(
+                {field: entry[field] for field in ('source_id', 'name', 'target_id', 'status')})
+        if imported:
+            intro = page_text('label.orphan_files_intro', count=len(imported))
+            blocks = [entry['markdown'] for entry in imported]
+            for start in range(0, len(blocks), 50):
+                chunk = '\n\n'.join(([intro] if start == 0 else []) + blocks[start:start+50])
+                try:
+                    if start == 0:
+                        self.write_body(self.target, self.dest_sid, self.mapping[key], chunk)
+                    else:
+                        append_markdown(self.target, self.dest_sid, self.mapping[key], chunk)
+                except APIError as exc:
+                    result['errors'].append('Liste des fichiers sans objet : '+str(exc))
+                    break
+        result['status'] = 'partial' if result['errors'] or result['issues'] else 'imported'
+        self.checkpoint_page(key)
+        return self.report.get('orphan_files', [])
 
     def col(self, key, name, existing=None):
         if key in self.col_cache:
             if existing and existing!=self.col_cache[key]:
-                raise APIError('Correspondance de collection différente de la reprise enregistrée : choisissez la destination précédente ou un autre espace.')
+                raise APIError('Collection mapping differs from the saved resume state: choose the previous destination or another space.')
             return self.col_cache[key]
         if existing:
             cid=existing
@@ -1178,16 +1607,211 @@ class Engine(ResumeSupport):
                 if not any(row.get('source_id') == ref for row in self.collection_reports):
                     self.collection_reports.append({'source_id':ref, 'name':name, 'issues':[]})
 
+    def type_mapping(self, key):
+        """La ligne que l'écran a envoyée pour ce type source, sinon rien."""
+        return next((x for x in (self.plan['target'].get('type_mappings') or [])
+                     if x.get('key')==key), None) or {}
+
+    def wants_type_collection(self, key):
+        """La case « créer aussi la collection », cochée sur la ligne du type."""
+        return bool(self.type_mapping(key).get('type_collection'))
+
+    def type_label(self, key, name=''):
+        """Le nom du type tel qu'il naît dans Anytwo, pas celui de la source.
+
+        L'écran a pu le renommer ou adopter un type que l'espace avait déjà :
+        la collection jumelle et le template portent ce nom-là, sans quoi ils
+        mentent tous les deux sur le bouton de création.
+        """
+        typmap = self.type_mapping(key)
+        mode = str(typmap.get('type_mode') or '')
+        for candidate in (self.mirror_row(key).get('name'),
+                          typmap.get('type_name') if mode=='rename' else '',
+                          typmap.get('type_target_name') if mode=='existing' else '',
+                          self.type_names.get(key), name, key):
+            text = str(candidate or '').strip()
+            if text:
+                return text
+        return str(key)
+
+    def template_label(self, key, source_name=''):
+        """Le nom d'un template : celui du type, tel qu'il naît dans Anytwo.
+
+        Le client montre le nom du template derrière le bouton de création.
+        Un template qui garde le nom de la source ment dès que l'écran a
+        renommé le type, et un template « Sans titre » ne dit rien du tout.
+        Quand un type source porte plusieurs templates, le premier prend le
+        nom du type et les suivants y ajoutent le leur, pour rester
+        distinguables dans le menu.
+        """
+        label = self.type_label(key, source_name)
+        origin = str(source_name or '').strip()
+        used = self.template_labels.setdefault(str(key), [])
+        base = label if label not in used else ((label+' · '+origin) if origin and origin != label else label)
+        candidate, suffix = base, 2
+        while candidate in used:
+            candidate = base+' '+str(suffix)
+            suffix += 1
+        used.append(candidate)
+        return candidate
+
     def type_column(self, key, name, *, force=False):
-        target = self.plan['target']
-        typmap = next((x for x in (target.get('type_mappings') or []) if x.get('key')==key),None)
-        if typmap and typmap.get('collection_mode')=='existing':
+        typmap = self.type_mapping(key)
+        if typmap.get('collection_mode')=='existing':
             return self.col('type:'+key, typmap.get('collection_name') or name, typmap.get('collection_id'))
-        if typmap and typmap.get('collection_mode')=='create':
+        # La case cochée sur la ligne du type demande une collection portant le
+        # nom du type : elle passe avant le repli, et le nom ne se discute pas.
+        if typmap.get('type_collection'):
+            return self.col('type:'+key, self.type_label(key, name))
+        if typmap.get('collection_mode')=='create':
             return self.col('type:'+key, typmap.get('collection_name') or name)
-        if typmap and typmap.get('collection_mode')=='none' and not force:
+        if typmap.get('collection_mode')=='none' and not force:
             return None
-        return self.col('type:'+key, name)
+        # Le repli porte le nom du type tel qu'il naît ici : une collection
+        # « Tarefa » pleine d'objets Task ne dirait pas la vérité.
+        return self.col('type:'+key, self.type_label(key, name) if force else name)
+
+    def mirror_state(self):
+        """« ok », « absent » ou « off » — jamais une exception qui coûte l'import.
+
+        Une destination plus ancienne que ce code, ou injoignable, n'est pas
+        une faute de l'utilisateur : le miroir se tait, l'import continue
+        exactement comme avant, et le rapport dit pourquoi.
+        """
+        if not self.types:
+            return 'off'
+        try:
+            state=self.types.state()
+        except (APIError,TypeError,ValueError,KeyError) as exc:
+            self.type_mirror_detail=str(exc)
+            self.types=None
+            return 'absent'
+        if state!='ok' and not self.type_mirror_detail:
+            self.type_mirror_detail=self.types.detail
+        return state
+
+    def mirror_type(self, key, name='', *, bookmark=False):
+        """Handle of the destination type for a source object, else "page".
+
+        Les routes de l'espace cible ne résolvent un type que par son
+        identifiant : seuls les types du noyau ont un xKey qui lui est égal,
+        et un xKey mirroir y reçoit « type not found ». L'identifiant voyage
+        donc jusqu'à la création de l'objet, le xKey ne servant que de repli
+        quand la réponse du serveur ne porte pas d'identifiant.
+        """
+        key=str(key or 'page')
+        if bookmark or self.mirror_state()!='ok':
+            return 'page'
+        try:
+            row=self.types.ensure(key, name or self.type_names.get(key) or key,
+                                  layout=self.type_layouts.get(key,''),
+                                  emoji=self.type_emojis.get(key,''))
+        except (APIError,TypeError,ValueError,KeyError) as exc:
+            self.type_warnings.add('Type « '+str(name or key)+' » non créé dans Anytwo : '+str(exc))
+            return 'page'
+        row=row or {}
+        return str(row.get('id') or '') or str(row.get('xkey') or '') or 'page'
+
+    def bookmark_type(self):
+        """The native bookmark type of the destination, installed on demand.
+
+        A source bookmark IS a bookmark: the destination draws its card from
+        the URL and the favicon, which a page never does. The type belongs
+        to the Bookmarks module, so a space that does not carry it is asked
+        once to install it. A build or a space that refuses keeps exactly
+        the titled link of before.
+        """
+        if self._bookmark_type is not None:
+            return self._bookmark_type or None
+        self._bookmark_type = ''
+        if not self.plan.get('native_bookmarks', True) or self.types is None:
+            return None
+        try:
+            native = self.types.existing().get('xkey:bookmark')
+            if native:
+                self._bookmark_type = str(native.get('id') or 'bookmark')
+                return self._bookmark_type
+        except APIError as exc:
+            self.general_warnings.add('Types de l’espace cible non lus : '+str(exc))
+            return None
+        try:
+            self.create_once('modules', 'bookmarks',
+                             lambda: target_write(self.target, '/catalog/bookmarks/setup',
+                                                  {'spaceId': self.dest_sid}))
+            self.types._existing = None
+            found = self.types.existing().get('xkey:bookmark')
+        except (APIError, TypeError, ValueError, KeyError) as exc:
+            self.general_warnings.add('Module Favoris non installé dans l’espace cible : '+str(exc))
+            return None
+        if not found:
+            self.general_warnings.add('Bookmark type unavailable: bookmarks imported as pages')
+            return None
+        self._bookmark_type = str(found.get('id') or 'bookmark')
+        return self._bookmark_type
+
+    def mirror_row(self, key):
+        """La ligne du type miroir — son nom choisi, son mode, son adoption."""
+        return (self.types.rows.get(str(key or '')) if self.types else None) or {}
+
+    def mirror_handle(self, key):
+        """Handle of the destination type, for its default template.
+
+        Même règle que pour la création : l'identifiant d'abord, le xKey
+        seulement en repli, sans quoi le défaut n'atteint jamais le type.
+        """
+        row=(self.types.rows.get(str(key or '')) if self.types else None) or {}
+        return str(row.get('id') or row.get('xkey') or '')
+
+    def type_owner(self, key):
+        """The mirrored type as the owner of its own columns, or None.
+
+        Measured against the destination: a type carries properties in its
+        own right, so the twin collection the importer used to mint for
+        every source type was a place, not a need. The collection stays
+        where a view requires one — an inline view reads a collection and
+        nothing else — and a build that refuses columns on a type falls back
+        to exactly the behaviour of before, once, for the whole import.
+        """
+        key=str(key or '')
+        if not key or self.types is None or not self.plan.get('type_properties',True):
+            return None
+        if self.mirror_state()!='ok' or not self.types.rows.get(key):
+            return None
+        try:
+            return self.types.owner(key)
+        except (APIError,TypeError,ValueError,KeyError) as exc:
+            self.type_warnings.add('Colonnes portées par le type indisponibles : '+str(exc))
+            return None
+
+    def lift_titles(self, entries, docs):
+        """Give a nameless source object the title the source displays.
+
+        The Note layout of Anytype has no name field: its first block is the
+        title, and every client shows it as one. Imported untouched, the
+        object arrives as "(Sans titre)" with that line repeated inside the
+        body. Nothing is invented here — the line is moved, not copied, and
+        an object the source really named is never touched.
+        """
+        lifted = []
+        for oid, obj in entries.items():
+            doc = docs.get(oid)
+            if not isinstance(doc, dict) or not untitled(obj.get('name')):
+                continue
+            source_name = (doc.get('properties') or {}).get('name')
+            if isinstance(source_name, str) and source_name.strip():
+                continue
+            title, blocks = lifted_title(doc)
+            if not title:
+                continue
+            doc['blocks'] = blocks
+            obj['name'] = title
+            self.names[oid] = title
+            if oid in self.results:
+                self.results[oid]['name'] = title
+            lifted.append({'source_id': oid, 'name': title})
+        if lifted:
+            self.report['lifted_titles'] = lifted
+        return lifted
 
     def property(self, cid, name, fmt, value, issues, metadata, override=None, source_key=None):
         kind, form = override if override else column_shape(fmt, value, issues)[:2]
@@ -1221,9 +1845,9 @@ class Engine(ResumeSupport):
         saved_column=known.get(identity) if identity else None
         if saved_column:
             column=next((p for p in current if p['id']==saved_column['target']),None)
-            if column is None:raise APIError('Propriété cible supprimée depuis l’import : aucune propriété de remplacement créée automatiquement')
+            if column is None:raise APIError('Destination property deleted since import: no replacement property created automatically')
             if column.get('kind')!=kind or (column.get('xFormat') or form).get('type')!=form.get('type'):
-                raise APIError('Format de propriété cible modifié depuis l’import : valeur conservée sans écrasement')
+                raise APIError('Destination property format changed since import: value preserved')
             self.prop_cache[key]=(str(column['id']),column.get('xFormat') or form)
             return self.prop_cache[key]
         choices=getattr(self,'_property_choices',{}).get(cid)
@@ -1233,7 +1857,7 @@ class Engine(ResumeSupport):
         if chosen is not None:
             candidate=next((p for p in current if str(p['id'])==chosen),None)
             if candidate is None or str(candidate.get('name') or '').casefold()!=name.casefold() or not compatible(kind,form,candidate):
-                raise APIError('La propriété cible choisie a changé : vérifiez les correspondances avant de reprendre.')
+                raise APIError('The chosen target property has changed: check mappings before resuming.')
         for p in current:
             if choices is not None and str(p['id'])!=chosen:continue
             if identity and any(row['owner']==cid and row['target']==p['id'] and other!=identity
@@ -1241,11 +1865,11 @@ class Engine(ResumeSupport):
             if str(p.get('name') or '').casefold()==name.casefold() and p.get('kind')==kind and (not p.get('xFormat') or p.get('xFormat',{}).get('type')==form.get('type')):
                 existing_form=p.get('xFormat') or form
                 if existing_form.get('config',{}) != form.get('config',{}):
-                    issues.add(f'Paramètres de la propriété existante « {name} » différents : conservés sans modification')
+                    issues.add(f'Settings of the existing property “{name}” differ: kept unchanged')
                 for option_key,option in form.get('options',{}).items():
                     same=next((v for v in existing_form.get('options',{}).values() if v.get('name')==option.get('name')),None)
                     if same and option.get('color') and same.get('color')!=option['color']:
-                        issues.add(f'Couleur différente pour « {option["name"]} » dans la propriété existante « {name} » : conservée')
+                        issues.add(f'Different color for “{option["name"]}” in the existing property “{name}”: kept')
                 self.prop_cache[key]=(str(p['id']),existing_form)
                 if identity:
                     known[identity]={'owner':cid,'source':source_key,'target':str(p['id'])}
@@ -1279,7 +1903,7 @@ class Engine(ResumeSupport):
             source=host.get('query_source')
             if host.get('kind')=='object_type':source={'types':[host.get('internal_key')]}
             if not isinstance(source,dict) or len(source.get('types',[]))!=1 or source.get('properties'):
-                raise UnsupportedView('Source composée de vue en ligne non représentable sans collection artificielle')
+                raise UnsupportedView('Composite inline view source cannot be represented without an artificial collection')
             key=str(source['types'][0]).removeprefix('type-').removeprefix('ot-')
             typ=next((t for t in self.inv.get('types',[]) if key in (t['key'],t.get('id'))),{})
             key=typ.get('key') or key
@@ -1292,11 +1916,11 @@ class Engine(ResumeSupport):
                     method='POST',body={'filter':{'$and':[{'any.collections':scope},
                         {'id':{'$nin':[self.mapping[oid] for oid in included]}}]},'limit':1})
             except (APIError,AttributeError) as exc:
-                raise UnsupportedView('Périmètre de la collection cible existante non vérifiable : '+str(exc))
+                raise UnsupportedView('Cannot verify the scope of the existing destination collection: '+str(exc))
             if outside.get('records'):
-                raise UnsupportedView('Collection cible existante contenant des documents hors périmètre source : vue non élargie')
+                raise UnsupportedView('Existing destination collection contains documents outside the source scope: view not broadened')
         omitted=len(source_ids)-len(included)
-        if omitted:issues.add(f'Vue limitée au périmètre importé : {omitted} membre(s) source non importé(s)')
+        if omitted:issues.add(f'View limited to the imported scope: {omitted} source member(s) not imported')
         for oid in included:
             owned=self.memberships.setdefault(oid,set())
             if scope not in owned:
@@ -1321,7 +1945,7 @@ class Engine(ResumeSupport):
                 bindings[name.casefold()] = [('createdAt',
                     {'format':'date', 'name':source_spec.get('name') or 'Creation date'},
                     {'type':'datetime'})]
-                issues.add('Date de création système : champ natif Anytwo utilisé ; date source non conservée')
+                issues.add('System creation date: native Anytwo field used; original source date not preserved')
                 continue
             if name!='type':
                 identity=str(source_spec.get('internal_key') or source_spec.get('key') or source_spec.get('id') or '')
@@ -1338,7 +1962,7 @@ class Engine(ResumeSupport):
                 identities={str(spec.get('internal_key') or spec.get('key') or spec.get('id') or name).casefold()
                             for _,spec,_ in candidates}
                 if len(identities)>1:
-                    raise UnsupportedView('Propriétés homonymes distinctes dans la source : '+name)
+                    raise UnsupportedView('Distinct source properties with the same name: '+name)
                 # One source property can be carried by several destination type
                 # collections. They are storage locations, not distinct columns.
                 preferred=next((c for c in candidates if c[0].split('.')[0]==scope),candidates[0])
@@ -1363,13 +1987,13 @@ class Engine(ResumeSupport):
                                 target_keys={v['name']:k for k,v in options.items()}
                                 value=[target_keys[source_form['options'][k]['name']] for k in value]
                             if value not in values:values.append(value)
-                        if len(values)>1:raise UnsupportedView('Valeurs contradictoires pour la propriété source : '+name)
+                        if len(values)>1:raise UnsupportedView('Conflicting values for the source property: '+name)
                         if values and target_binding[0] not in self.written_properties.get(oid,{}):
                             written=values[0]
                             if target_binding[1].get('format')=='objects':
                                 written=relation_references(written,self.mapping)
                                 if written is None:
-                                    issues.add('Référence de relation non importée : valeur ignorée')
+                                    issues.add('Relation reference not imported: value skipped')
                                     continue
                             self.write_property(self.target,self.dest_sid,self.mapping[oid],scope,target_binding[0].split('.',1)[1],written)
                 for source_path,_,_ in candidates:mirrored[source_path]=target_binding
@@ -1399,7 +2023,7 @@ class Engine(ResumeSupport):
             if fmt=='objects':
                 references=[mapped_relation(value,self.mapping) for _,value in found]
                 if not found or not all(references):
-                    issues.add(f'Référence externe dans la propriété « {name} » conservée en texte')
+                    issues.add(f'External reference in property “{name}” kept as text')
                     spec['format']='text';fmt='text';references=[]
             spec.update(format=fmt,name=spec.get('name') or name)
             kind,form=declared_column_shape(spec)
@@ -1418,7 +2042,7 @@ class Engine(ResumeSupport):
         if getattr(self, 'destination_version', ()) < (0, 4, 1):
             return
         from inline_views import instance_id
-        from notion_native import envelope
+        from native_blocks import envelope
         owners = self.memberships.get(source_id, set())
         system = {'creator':('author','Created by'), 'createdby':('author','Created by'),
                   'createddate':('createdAt','Creation date'), 'creationdate':('createdAt','Creation date'),
@@ -1458,7 +2082,7 @@ class Engine(ResumeSupport):
             previous=self.journal.get('collection-views',source_id)
             root=self.view_hosts.get(target_id)
             if previous is not None and (not root or self.view_state(root)!=previous):
-                issues.add('Vues de collection modifiées depuis l’import : configuration manuelle conservée')
+                issues.add('Collection views changed since import: manual configuration preserved')
                 return doc
         original_blocks=doc.get('blocks') or []
         blocks=[b for b in original_blocks if not isinstance(b,dict) or not is_recent_widget_block(b)]
@@ -1488,13 +2112,13 @@ class Engine(ResumeSupport):
                             'type':'dataview','initialProperties':{'dataview':{'host':target_id}}}),
                             request={'type':'dataview','host':target_id})
                         view_id=root.get('objectId')
-                    if not view_id:raise APIError('Objet de vues créé sans identifiant')
+                    if not view_id:raise APIError('View object created without an identifier')
                     modify_records(self.target,self.dest_sid,view_id,'dataviews',[
-                        {'id':table_key,'name':block.get('name') or views[0].get('name') or 'Vue Anytype','pos':f'a{block_index:06d}'}])
+                        {'id':table_key,'name':block.get('name') or views[0].get('name') or 'Anytype view','pos':f'a{block_index:06d}'}])
                     modify_records(self.target,self.dest_sid,view_id,'views',records)
                     self.view_hosts[target_id]=view_id
                     markup=inline_markdown(self.dest_sid,target_id,table_key,
-                        block.get('name') or views[0].get('name') or 'Vue Anytype',scope,layout=records[0]['layout'])
+                        block.get('name') or views[0].get('name') or 'Anytype view',scope,layout=records[0]['layout'])
                     block.clear();block.update({'type':'any2any_inline_view','markdown':markup,
                         'failed':failed,'indent':original.get('indent',0)})
                 else:
@@ -1517,6 +2141,28 @@ class Engine(ResumeSupport):
             self.journal.put('pages',source_id,self._saved_pages[source_id])
         doc['blocks']=blocks
         return doc
+
+    def download_source_file(self, oid, fid, name):
+        """Read a source payload, giving up fast on a file Anytype cannot serve.
+
+        Anytype holds the connection open for a file whose bytes were never
+        downloaded on this device. One such file costs the whole timeout, and
+        a space full of them costs the whole run.
+        """
+        if self.files_degraded:
+            raise FileUnavailable('File not available locally: transfers stopped for this import')
+        try:
+            return anytype_download(self.source, self.sid, fid)
+        except FileUnavailable:
+            self.unavailable_files.add(fid)
+            self.report.setdefault('files_unavailable', []).append(
+                {'source_id': fid, 'name': name, 'object_id': oid})
+            if not self.files_degraded and len(self.unavailable_files) >= UNAVAILABLE_FILES_GIVE_UP:
+                self.files_degraded = True
+                self.general_warnings.add(
+                    'Transferts de fichiers interrompus : Anytype ne sert plus le contenu des fichiers '
+                    '(ouvrez l’espace source dans Anytype pour que les fichiers soient téléchargés localement)')
+            raise
 
     def add_file(self, oid, fid, name, mime):
         # A source payload is shared across pages, while references stay space-local.
@@ -1553,13 +2199,13 @@ class Engine(ResumeSupport):
             if source_name:original_name=source_name
             elif inventory_name:original_name=inventory_name
         original_name=original_name or ('fichier-'+str(fid)[:14])
-        content,detected=anytype_download(self.source,self.sid,fid)
+        content,detected=self.download_source_file(oid,fid,original_name)
         declared=mime if normalized_mime(mime) not in GENERIC_MIMES else extra_mime
         actual_mime=resolve_file_mime(original_name,declared,detected)
         if not has_file_extension(original_name):
             ext='.csv' if actual_mime=='text/csv' else mimetypes.guess_extension(actual_mime)
             if ext:original_name+=ext
-            else:self.results[oid]['issues'].add('Extension du fichier source introuvable : '+original_name)
+            else:self.results[oid]['issues'].add('Source file extension not found: '+original_name)
         library=self.file_libraries.setdefault(self.dest_sid,FileLibrary(self.target,self.dest_sid))
         new=library.find(original_name,content)
         reused=new is not None
@@ -1582,7 +2228,7 @@ class Engine(ResumeSupport):
                 recorded = normalized_mime(info.get('mime') or info.get('mimeType'))
                 if recorded and recorded != 'text/csv':
                     self.results[oid]['issues'].add(
-                        f'CSV « {original_name} » : Anytwo a enregistré le type {recorded} au lieu de text/csv')
+                        f'CSV “{original_name}”: Anytwo stored type {recorded} instead of text/csv')
             except (APIError, ValueError, TypeError, KeyError, AttributeError):
                 pass
         return uri
@@ -1633,15 +2279,15 @@ class Engine(ResumeSupport):
         if not isinstance(image,str) or not image.strip():return
         from anytwo_backend import set_space_icon
         try:
-            self.check();self.progress('Récupération de l’image de l’espace…')
+            self.check();self.progress('Fetching the workspace image…')
             content,mime=anytype_download(self.source,self.sid,image.strip())
             mime=normalized_mime(mime)
-            if not mime.startswith('image/'):raise APIError('L’icône de l’espace n’est pas une image.')
+            if not mime.startswith('image/'):raise APIError('The space icon is not an image.')
             name='workspace-icon'+(mimetypes.guess_extension(mime) or '.png')
             fid=set_space_icon(self.target,self.dest_sid,name,content,mime)
             saved=local_get(self.target.port,f'/v1/spaces/{_segment(self.dest_sid)}')
             if saved.get('iconCid')!=f'any://f/{self.dest_sid}/{fid}':
-                raise APIError('L’icône de l’espace cible n’a pas pu être confirmée.')
+                raise APIError('The destination space icon could not be verified.')
             self.report['space_icon']={'status':'imported','file_id':fid}
         except APIError as exc:
             if exc.status==499:raise
@@ -1654,15 +2300,18 @@ class Engine(ResumeSupport):
         self.destination_version = server_version(self.target)
         plan=self.plan; inv=self.inv
         if plan.get('mode') not in ('simple', None):
-            raise APIError('Le mode synchronisation nécessite une gestion des mises à jour : il n’est pas activé dans cette version. Choisissez « Import simple ».')
+            raise APIError('Synchronization mode requires update management and is not enabled in this version. Choose “Simple import”.')
         roots, reasons, selected_cols = select_scope(inv,plan)
-        entries, docs, read_errors = discover_documents(self.source,self.sid,inv,roots,reasons,bool(plan.get('follow_links')) and plan['selection']['kind']!='space',self.source_views, self.check, self.progress)
-        if not docs and entries: raise APIError('Aucun document source lisible. Aucune écriture effectuée.')
+        entries, docs, read_errors = discover_documents(self.source,self.sid,inv,roots,reasons,bool(plan.get('follow_links')) and plan['selection']['kind']!='space',self.source_views, self.check, self.progress, keep_hidden=bool(plan.get('import_archived', True)))
+        if not docs and entries: raise APIError('No readable source document. No write performed.')
         self.templates.discover(entries, docs, reasons, selected_cols)
-        yield self.emit('message',message=f'Lecture de {len(docs)} objets source · {len(read_errors)} avertissement(s).')
+        lifted=self.lift_titles(entries, docs)
+        yield self.emit('message',message=f'Reading {len(docs)} source objects · {len(read_errors)} warning(s).')
+        if lifted:
+            yield self.emit('message',message=f'Titles lifted from the first block: {len(lifted)} object(s) without a name at the source.')
         try: metadata = anytype_property_definitions(self.source,self.sid)
         except APIError as exc:
-            metadata={}; yield self.emit('message',message=f'! Métadonnées des propriétés indisponibles : {exc} (conversion prudente)')
+            metadata={}; yield self.emit('message',message=f'! Property metadata unavailable: {exc} (cautious conversion)')
         # Inspect the type vocabulary before creating anything in Anytwo.
         # This is essential to keep empty (but user-defined) property columns.
         used_keys={str(obj.get('type') or '').casefold() for obj in entries.values()}
@@ -1676,6 +2325,16 @@ class Engine(ResumeSupport):
                 if label:
                     self.type_names[key]=label
                     self.type_names[str(typ.get('id'))]=label
+                # L'emoji d'un type source ne peut pas devenir l'icône d'un
+                # type de destination (elle n'accepte qu'un glyphe) : il part
+                # dans le rapport, pour que rien ne disparaisse en silence.
+                source_icon=(detail.get('properties') or {}).get('icon')
+                if isinstance(source_icon,dict):
+                    source_icon=source_icon.get('emoji') if source_icon.get('format')=='emoji' else ''
+                if isinstance(source_icon,str) and source_icon:
+                    self.type_emojis[key]=source_icon
+                if detail.get('layout'):
+                    self.type_layouts[key]=str(detail['layout'])
                 defs = declared_properties(detail,metadata)
                 for spec in defs:
                     if spec.get('format') == 'date':
@@ -1683,13 +2342,13 @@ class Engine(ResumeSupport):
                             date_has_time(source_value(doc, spec['key'])) or date_has_time(source_value(doc, spec['name']))
                             for oid, doc in docs.items() if entries[oid].get('type') == key)
                 if not defs and detail.get('property_definitions') is None:
-                    yield self.emit('message', message=f'! Schéma du type « {typ["name"]} » incomplet : les colonnes sans valeur peuvent manquer.')
+                    yield self.emit('message', message=f'! Incomplete schema for type “{typ["name"]}”: columns without a value may be missing.')
             except APIError as exc:
                 defs=[]
-                yield self.emit('message', message=f'! Schéma du type « {typ["name"]} » inaccessible : {exc}')
+                yield self.emit('message', message=f'! Schema of type “{typ["name"]}” inaccessible: {exc}')
             self.type_defs[key]=defs
         archives=chat_histories(self.source,self.sid) if plan.get('archive_chats') else []
-        if archives:yield self.emit('message',message=f'{len(archives)} chat(s) à importer en archives.')
+        if archives:yield self.emit('message',message=f'{len(archives)} chat(s) to import as archives.')
         target=plan['target']
         self._metadata_hash = fingerprint(metadata)
         created_space=[]
@@ -1699,20 +2358,32 @@ class Engine(ResumeSupport):
             return sid
         self.dest_sid = self.resume_destination(target, create_destination)
         if self.dest_sid in created_space:self.copy_space_icon()
+        # Le miroir de types est interrogé avant la première création : chaque
+        # objet doit naître avec son type, pas en page filiée à une collection.
+        self.types=TypeMirror(self.target,self.dest_sid,create_once=self.create_once,
+                              warn=self.type_warnings.add,enabled=plan.get('mirror_types',True),
+                              decisions=decisions_from(target.get('type_mappings')))
+        mirror_state=self.mirror_state()
+        if mirror_state=='absent':
+            yield self.emit('message',message='! Types non reproduits dans Anytwo : '
+                            +(self.type_mirror_detail or 'routes de types indisponibles')
+                            +' — les objets naissent en page, comme avant.')
+        elif mirror_state=='off':
+            yield self.emit('message',message='Type mirror disabled: objects are born as pages.')
         self.add_pending_repairs(entries, docs, reasons)
         if target['space_mode']=='create':
             self.report['created']['space']={'id':self.dest_sid,'name':target['space_name']}
-        yield self.emit('message',message=f'Espace Anytwo : {target["space_name"]} ({"existant" if target["space_mode"]=="existing" else "créé"}).')
+        yield self.emit('message',message=f'Espace Anytwo : {target["space_name"]} ({"existant" if target["space_mode"]=="existing" else "created"}).')
         for col in selected_cols:
             col_issues=set()
             try:
                 source_col=self.source_views.document(col['id'])
                 self.collection_documents[col['id']]=source_col
                 if source_col.get('filters') or source_col.get('sorts'):
-                    col_issues.add('Filtres / tris hors définition de vue conservés dans le rapport')
-                    self.view_reports.append({'source_id':col['id'],'source':source_col,'status':'unsupported','error':'Filtres hors vue structurée'})
+                    col_issues.add('Filters / sorts outside the view definition kept in the report')
+                    self.view_reports.append({'source_id':col['id'],'source':source_col,'status':'unsupported','error':'Filters outside a structured view'})
             except (APIError,TypeError,ValueError,KeyError):
-                col_issues.add('Configuration avancée de la collection source non vérifiable')
+                col_issues.add('Advanced source collection configuration cannot be verified')
             self.collection_reports.append({'source_id':col['id'], 'name':col['name'], 'issues':sorted(col_issues)})
             cid = self.col('collection:'+col['id'],
                            target.get('collection_name') or col['name'] if len(selected_cols)==1 else col['name'],
@@ -1728,7 +2399,16 @@ class Engine(ResumeSupport):
             for member_id in source_ids:
                 if member_id in member_cols:member_cols[member_id].append(cid)
         # First pass: all pages and their collection memberships (no relations yet).
-        for oid, obj in sorted(entries.items(), key=lambda item:item[0] in self.templates.rows):
+        # Les templates naissent AVANT les objets : le type a déjà son modèle
+        # (source ou vierge) et son défaut quand le premier objet est créé.
+        templates_ready=False
+        for oid, obj in sorted(entries.items(), key=lambda item:item[0] not in self.templates.rows):
+            if not templates_ready and oid not in self.templates.rows:
+                templates_ready=True
+                early=self.templates.mint_early(entries, docs)
+                if early:
+                    yield self.emit('message',message=f'Blank templates created before the import for {len(early)} type(s) without a source template.')
+                self.templates.type_defaults_early()
             self.results[oid]={'name':obj['name'],'source_id':oid,'target_id':None,
                                'reason':reasons.get(oid,['Lié indirectement à la sélection']),
                                'issues':set(), 'errors':[], 'status':'pending'}
@@ -1749,19 +2429,55 @@ class Engine(ResumeSupport):
             cols=self.templates.scopes(oid, entries) if template else list(member_cols.get(oid,[]))
             # Existing source collection memberships own the properties. A type
             # collection is only a fallback for objects outside source collections.
+            bookmark=is_bookmark(obj,docs[oid])
+            # Le type miroir est demandé avant de choisir le propriétaire des
+            # colonnes : un type qui porte ses propres colonnes rend la
+            # collection jumelle inutile, et elle n'est plus créée.
+            type_xkey=self.mirror_type(typkey,(typ or {}).get('name') or self.type_names.get(typkey) or typkey,
+                                       bookmark=bookmark)
+            type_owner=None if bookmark else self.type_owner(typkey)
+            if template and self.mirror_row(typkey).get('name'):
+                # Le bouton de création montre le nom du template : il porte
+                # donc celui du type tel qu'il naît ici, renommé ou adopté.
+                # Sans type miroir, il n'y a pas de nom à reprendre.
+                label=self.template_label(typkey, obj.get('name'))
+                if label and label != obj.get('name'):
+                    obj=dict(obj); obj['name']=label
+                    entries[oid]=obj; self.names[oid]=label
+                    self.results[oid]['name']=label
             type_col=None
-            if not cols and not is_bookmark(obj,docs[oid]) and (props or self.type_defs.get(typkey)):
+            if type_owner or bookmark:
+                pass
+            elif props or self.type_defs.get(typkey):
+                # Les colonnes appartiennent à ce que l'objet EST. Une
+                # collection de la source réunit des objets de plusieurs
+                # types : une colonne créée là s'affiche sur tous ses membres,
+                # et c'est ainsi que « Responsables » apparaissait sur des
+                # notes. Sans type porteur (type adopté, type refusé, page),
+                # le propriétaire est la collection du type, pas celle où
+                # l'objet est rangé.
                 type_col=self.type_column(typkey,(typ or {}).get('name') or typkey,force=True)
-                if type_col not in cols: cols.append(type_col)
-            elif not cols and not is_bookmark(obj,docs[oid]) and plan['selection']['kind'] in ('types','objects'):
+                if type_col and type_col not in cols: cols.append(type_col)
+            elif not cols and plan['selection']['kind'] in ('types','objects'):
                 type_col=self.type_column(typkey,(typ or {}).get('name') or typkey)
                 if type_col and type_col not in cols: cols.append(type_col)
-            self.property_owner[oid]=type_col or (cols[0] if cols else None)
+            # La collection demandée sur la ligne du type naît quoi qu'il
+            # arrive : le type porte ses colonnes, sa collection porte ses
+            # membres, et l'écran a coché les deux.
+            if self.wants_type_collection(typkey):
+                twin=self.type_column(typkey,(typ or {}).get('name') or typkey,force=True)
+                if twin and twin not in cols: cols.append(twin)
+            self.property_owner[oid]=type_owner or type_col or (cols[0] if cols else None)
             if target.get('collection_mode') in ('create','existing') and plan['selection']['kind']=='objects' and not cols:
                 cols.append(self.col('selected-objects',target['collection_name'],
                                      target.get('collection_id') if target['collection_mode']=='existing' else None))
             cols=[x for x in cols if x]
             member_cols[oid]=cols
+            if bookmark and not template:
+                native=self.bookmark_type()
+                if native:
+                    type_xkey=native
+                    self.native_bookmarks.add(oid)
             try:
                 icon = docs[oid].get('icon') or {}
                 emoji = str(icon.get('emoji') or '') if isinstance(icon,dict) and icon.get('format')=='emoji' else (icon if isinstance(icon,str) else '')
@@ -1771,16 +2487,19 @@ class Engine(ResumeSupport):
                     pass
                 elif template:
                     from anytwo_backend import create_template
-                    self.mapping[oid]=self.create_once('objects', oid, lambda:create_template(self.target,self.dest_sid,obj['name'],cols,emoji=emoji or None),
-                                                       request=self.page_creation_request(obj['name'],cols,emoji,template=True))
+                    self.mapping[oid]=self.create_once('objects', oid, lambda:create_template(self.target,self.dest_sid,obj['name'],cols,emoji=emoji or None,type_key=type_xkey,issues=icon_warnings),
+                                                       request=self.page_creation_request(obj['name'],cols,emoji,template=True,type_key=type_xkey))
+                    self.results[oid]['issues'].update(icon_warnings)
                 elif emoji:
                     self.mapping[oid]=self.create_once('objects', oid, lambda:create_object(self.target,self.dest_sid,obj['name'],cols,
-                                                    emoji=emoji,icon_warnings=icon_warnings),
-                                                       request=self.page_creation_request(obj['name'],cols,emoji))
+                                                    emoji=emoji,icon_warnings=icon_warnings,type_key=type_xkey),
+                                                       request=self.page_creation_request(obj['name'],cols,emoji,type_key=type_xkey))
                     self.results[oid]['issues'].update(icon_warnings)
                 else:
-                    self.mapping[oid]=self.create_once('objects', oid, lambda:create_object(self.target,self.dest_sid,obj['name'],cols),
-                                                       request=self.page_creation_request(obj['name'],cols))
+                    self.mapping[oid]=self.create_once('objects', oid, lambda:create_object(self.target,self.dest_sid,obj['name'],cols,
+                                                    icon_warnings=icon_warnings,type_key=type_xkey),
+                                                       request=self.page_creation_request(obj['name'],cols,type_key=type_xkey))
+                    self.results[oid]['issues'].update(icon_warnings)
                 self.memberships[oid]=set(cols)
                 self.results[oid]['target_id']=self.mapping[oid]
                 self.results[oid]['status']='created'
@@ -1788,31 +2507,46 @@ class Engine(ResumeSupport):
                 if reused:
                     for cid in cols:
                         add_membership(self.target,self.dest_sid,self.mapping[oid],cid)
+                if obj.get('state'):
+                    # Archived at the source lands in the destination bin, one
+                    # click from restore, instead of being dropped on read.
+                    try:
+                        add_membership(self.target,self.dest_sid,self.mapping[oid],BIN_COLLECTION)
+                        self.results[oid]['issues'].add(BIN_NOTICE[obj['state']])
+                    except APIError as exc:
+                        self.warn(oid,f'Archived object not filed into the bin: {exc}')
                 if oid in self._skip:
-                    yield self.emit('message',message=f'Réutilisé : {obj["name"]}')
+                    yield self.emit('message',message=f'Reused: {obj["name"]}')
                     continue
-                if isinstance(icon,dict) and icon.get('format')=='image':
-                    icon_file=icon.get('file') or icon.get('object_id')
-                    if icon_file:
-                        try:
-                            icon_uri=self.add_file(oid,str(icon_file),'icone-'+obj['name'],None)
-                            self.write_property(self.target,self.dest_sid,self.mapping[oid],'any','icon',str(icon_uri))
-                        except APIError as exc:self.warn(oid,'Icône image non transférée : '+str(exc))
-                    else:self.warn(oid,'Icône image sans identifiant de fichier')
+                icon_file=icon_file_id(icon)
+                if icon_file:
+                    try:
+                        icon_uri=self.add_file(oid,str(icon_file),'icone-'+obj['name'],None)
+                        self.write_property(self.target,self.dest_sid,self.mapping[oid],'any','icon',str(icon_uri))
+                    except APIError as exc:self.warn(oid,'Image icon not uploaded: '+str(exc))
+                elif isinstance(icon,dict) and icon.get('format') in ('image','file'):
+                    self.warn(oid,'Image icon has no file identifier')
                 elif icon and not emoji:
-                    self.warn(oid,'Format d’icône source non transposable automatiquement')
-                yield self.emit('message',message=f'Créé : {obj["name"]}')
+                    self.warn(oid,'Source icon format cannot be mapped automatically')
+                yield self.emit('message',message=f'Created: {obj["name"]}')
             except APIError as exc:
                 self.results[oid]['status']='error';self.results[oid]['errors'].append(str(exc))
                 yield self.emit('message',message=f'! Création impossible « {obj["name"]} » : {exc}')
+        if self.types is not None and self.types.rows:
+            self.report['created']['types']=self.types.report_rows()
+            created=[row for row in self.report['created']['types'] if row['created']]
+            yield self.emit('message',message=f'Types Anytwo : {len(created)} créé(s), '
+                            f'{len(self.report["created"]["types"])-len(created)} réutilisé(s).')
+        elif self.type_mirror_detail:
+            self.report.setdefault('types',{})['unavailable']=self.type_mirror_detail
         from property_matching import review
         review(self,entries,docs,member_cols,metadata)
         for source_id,source_doc in self.collection_documents.items():
             cid=self.col_cache.get('collection:'+source_id)
             icon=source_doc.get('icon') or {}
             emoji=icon.get('emoji') if isinstance(icon,dict) and icon.get('format')=='emoji' else icon if isinstance(icon,str) else None
-            if cid and isinstance(icon,dict) and icon.get('format')=='image' and plan.get('files'):
-                fid=icon.get('file') or icon.get('object_id')
+            if cid and plan.get('files') and icon_file_id(icon):
+                fid=icon_file_id(icon)
                 if fid:
                     temporary=source_id not in self.results
                     self.results.setdefault(source_id,{'issues':set()})
@@ -1857,6 +2591,9 @@ class Engine(ResumeSupport):
                 continue
             if not self.guard_page(oid):continue
             props={} if is_bookmark(entries[oid],doc) else custom_properties(doc,metadata)
+            for dropped in identifier_properties(doc,metadata):
+                # Nothing disappears in silence: the key is named in the report.
+                r['issues'].add('Propriété sans nom à la source ignorée : '+dropped[:48])
             cols=member_cols.get(oid,[])
             for name,value in props.items():
                 fmt=source_format(name,value,metadata)
@@ -1875,20 +2612,20 @@ class Engine(ResumeSupport):
                             r['errors'].append(f'Fichier de propriété « {name} » : ID invalide')
                             continue
                         if not plan.get('files'):
-                            r['issues'].add('Fichiers de propriété non repris (option désactivée)')
+                            r['issues'].add('Property files not included (option disabled)')
                             continue
                         try:
                             uri=self.add_file(oid,fid,label+'-'+fid[:10],None)
                             preview.append(image_markdown(uri,getattr(uri,'name',label))
                                 if getattr(uri,'mime','').startswith('image/') else file_html(uri,getattr(uri,'name',label)))
                         except APIError as exc:
-                            r['errors'].append(f'Fichier de propriété « {name} » : {exc}')
+                            r['errors'].append(f'Property file “{name}”: {exc}')
                     if preview:
                         self.property_previews.setdefault(oid,[]).append('**'+label+'**\n\n'+'\n\n'.join(preview))
                         r['issues'].add('Propriété fichier « '+label+' » : contenu placé en début de page')
                     continue
-                if not cols:
-                    r['errors'].append(f'Propriété « {name} » sans collection de destination')
+                if not cols and not self.property_owner.get(oid):
+                    r['errors'].append(f'Property “{name}” without a destination collection')
                     continue
                 # Anytwo rejects an empty value for these formats instead of
                 # ignoring it; writing "" aborted the whole property of a page.
@@ -1908,7 +2645,7 @@ class Engine(ResumeSupport):
                         if len(kept)!=len(values):
                             # Keeping the relation format avoids a duplicate
                             # text column named "X (Anytype)" in the collection.
-                            r['issues'].add(f'Référence externe dans la propriété « {name} » ignorée')
+                            r['issues'].add(f'External reference in property “{name}” ignored')
                         if not kept:
                             continue
                         converted=['any://'+self.mapping[v] for v in kept]
@@ -1952,7 +2689,12 @@ class Engine(ResumeSupport):
                         'form':deepcopy(actual_form),'value':deepcopy(converted)}
                 except (APIError,KeyError,ValueError,TypeError) as exc:
                     r['errors'].append(f'Propriété « {name} » : {exc}')
+        self.templates.attach_scopes(entries)
         self.templates.mirror_values()
+        minted = self.templates.mint_missing(entries, docs)
+        if minted:
+            yield self.emit('message', message=f'Templates vierges créés pour {len(minted)} type(s) sans template source.')
+        self.templates.seed_blank_properties()
         # Third pass: views and page bodies use the complete property/id mapping.
         converter=ViewConverter(self.property_bindings,self.mapping,
             {k[5:]:v for k,v in self.col_cache.items() if k.startswith('type:')},metadata,anytype_controls=True)
@@ -1966,7 +2708,7 @@ class Engine(ResumeSupport):
                     _,scoped=self.inline_scope(source_id,block,
                         source_doc.get('collection_items',[o['id'] for o in inv['members'].get(source_id,[])]),converter,issues)
                 except (UnsupportedView,APIError,ValueError,TypeError,KeyError) as exc:
-                    issues.add('Propriétés de collection non reproduites : '+str(exc))
+                    issues.add('Collection properties not reproduced: '+str(exc))
             self.convert_views(source_doc,cid,scoped,issues,source_id)
             if source_id in self.results:
                 self.results[source_id]['issues'].update(issues)
@@ -1991,35 +2733,37 @@ class Engine(ResumeSupport):
             self.resolve_file_links(doc.get('blocks') or [])
             issues=r['issues']
             self.convert_property_blocks(doc,oid,issues)
+            if plan.get('clean_template_hints', True):
+                doc['blocks']=clean_template_hints(doc.get('blocks') or [],issues)
             if self.destination_version >= (0, 4, 1):
-                from notion_native import native_toc
+                from native_blocks import native_toc
                 doc['blocks']=promote_nested_tocs(doc.get('blocks') or [],issues)
                 for index, block in enumerate(doc.get('blocks') or []):
                     if isinstance(block, dict) and block.get('type') in ('table_of_contents','tableOfContents'):
                         block.update(type='any2any_toc', markdown=native_toc(oid,str(block.get('id') or index)))
             cover=doc.get('cover')
             cover_line=''
-            if isinstance(cover,dict) and cover.get('format')=='image' and cover.get('file'):
+            if isinstance(cover,dict) and cover.get('format') in ('image','file') and cover.get('file'):
                 if plan.get('files'):
                     try:
                         uri=self.add_file(oid,str(cover['file']),'couverture-'+r['name']+'.png','image/png')
                         cover_line=image_markdown(uri,page_text('label.cover',name=r['name']))
-                        issues.add('Couverture ajoutée dans la page (présentation d’origine non reproduite)')
+                        issues.add('Cover added inside the page (original presentation not reproduced)')
                     except APIError as e:
-                        issues.add('Couverture image non importée : '+str(e))
+                        issues.add('Cover image not imported: '+str(e))
                 else:
-                    issues.add('Couverture image non importée (option fichiers désactivée)')
+                    issues.add('Cover image not imported (files option disabled)')
             elif cover:
-                issues.add('Couverture Anytype non reproduite')
+                issues.add('Anytype cover not reproduced')
             query_missing = ('query_source' in doc or bool(doc.get('views'))) and not any(
                 b.get('type') in ('dataview', 'any2any_inline_view', 'any2any_saved_view')
                 for b in doc.get('blocks', []) if isinstance(b, dict)
             )
             if query_missing:
-                issues.add('Vues / requêtes dynamiques non reproduites')
-                self.view_reports.append({'source_id':oid,'status':'unsupported','source':deepcopy(doc),'error':'Définition sans bloc de vue exploitable'})
+                issues.add('Dynamic views / queries not reproduced')
+                self.view_reports.append({'source_id':oid,'status':'unsupported','source':deepcopy(doc),'error':'Definition has no usable view block'})
             if props and (doc.get('property_settings') or doc.get('property_definitions')):
-                issues.add('Portée des propriétés Anytype non reproduite (valeurs reprises en colonnes)')
+                issues.add('Anytype property scope not reproduced (values moved to columns)')
             for warning in (doc.get('warnings') or []):
                 detail = warning.get('message') or warning.get('code') if isinstance(warning, dict) else str(warning)
                 issues.add('Lecture Anytype : '+str(detail)[:160])
@@ -2029,8 +2773,18 @@ class Engine(ResumeSupport):
                 doc=hydrate_bookmark_blocks(doc,self.source,self.sid,self.names)
             if is_bookmark(entries[oid],doc):
                 url=bookmark_url(doc)
-                markdown=titled_link(r['name'],url) if url else notice('notice.bookmark_not_imported')
-                issues.add('Bookmark converti en lien titré' if url else 'Bookmark sans URL exploitable')
+                markdown=''
+                if url and oid in self.native_bookmarks:
+                    # A native bookmark draws its own card: the URL is a value
+                    # of the object, not a line of text in its body.
+                    try:
+                        self.write_property(self.target,self.dest_sid,r['target_id'],'bookmark','url',url)
+                    except APIError as exc:
+                        issues.add('URL du favori non écrite : '+str(exc))
+                        markdown=titled_link(r['name'],url)
+                else:
+                    markdown=titled_link(r['name'],url) if url else notice('notice.bookmark_not_imported')
+                    issues.add('Bookmark converted to a titled link' if url else 'Bookmark sans URL exploitable')
             else:
                 markdown_embeds=[]
                 markdown = render_blocks(doc,self.mapping,self.dest_sid,self.names,bool(plan.get('files')),
@@ -2045,10 +2799,10 @@ class Engine(ResumeSupport):
                         uri=self.add_file(oid,oid,r['name'],None)
                         markdown += '\n\n'+(image_markdown(uri,getattr(uri,'name',r['name'])) if source_type=='image' else file_html(uri,getattr(uri,'name',r['name'])))
                     except APIError as e:
-                        issues.add('Fichier source non importé : '+str(e))
+                        issues.add('Source file not imported: '+str(e))
                         markdown+='\n\n'+notice('notice.source_file')
                 else:
-                    issues.add('Fichier source non importé (option désactivée)')
+                    issues.add('Source file not imported (option disabled)')
             # Icons are object metadata, not body text. An optional native emoji
             # value is attempted at object creation; never duplicate it here.
             if cover_line:
@@ -2061,7 +2815,7 @@ class Engine(ResumeSupport):
             if description:
                 description=replace_inline_links(str(description),self.mapping,self.dest_sid,self.names,issues)
                 markdown='> '+description+'\n\n'+markdown
-            if {'Lien vers un objet non importé','Mention vers un objet non importé'} & issues:
+            if {'Link to an object that was not imported','Mention of an object that was not imported'} & issues:
                 markdown+='\n\n'+notice('notice.missing_links')
             # Property failures are also explicit in the target page.
             if r['errors']:
@@ -2089,13 +2843,13 @@ class Engine(ResumeSupport):
                         fallback='\n\n'.join([*self.property_previews[oid],fallback])
                     try:
                         self.write_body(self.target,self.dest_sid,r['target_id'],fallback)
-                        r['issues'].add('Rendu riche rejeté par Anytwo : version simplifiée importée')
+                        r['issues'].add('Rich rendering rejected by Anytwo: simplified version imported')
                     except APIError as e2:
                         r['errors'].append(f'Contenu : {e}; tentative de repli : {e2}')
                         try:
                             self.write_body(self.target,self.dest_sid,r['target_id'],notice('notice.content_failed'))
                         except APIError:
-                            r['errors'].append('Impossible d’insérer le message de remplacement dans la page.')
+                            r['errors'].append('Cannot insert the replacement message into the page.')
             r['status'] = 'partial' if r['errors'] or r['issues'] else 'imported'
             self.checkpoint_page(oid)
             output={'name':r['name'],'source_id':oid,'target_id':r['target_id'],
@@ -2124,14 +2878,14 @@ class Engine(ResumeSupport):
                     except APIError as exc:
                         if exc.status not in (404,410):raise
                         self.journal.forget('create:chats',oid);reused=False
-                result={'name':name,'source_id':oid,'target_id':None,'reason':['Chat de l’espace source'],
+                result={'name':name,'source_id':oid,'target_id':None,'reason':['Chat from the source space'],
                         'issues':set(),'errors':[],'status':'error','reused':reused}
                 self.results[oid]=result;self._source_entries[oid]={'type':'chat'}
                 try:
                     from native_chat import ensure_chat
                     cid=self.create_once('chats',oid,lambda:ensure_chat(self.target,self.dest_sid))
                     result['target_id']=cid;result['status']='partial'
-                    result['issues'].add('Chat recréé sans messages : titre et icône source non repris')
+                    result['issues'].add('Chat recreated without messages: source title and icon not retained')
                 except APIError as exc:result['errors'].append(str(exc))
                 yield self.emit('object',**{**result,'issues':sorted(result['issues'])})
         for history in archives:
@@ -2165,14 +2919,29 @@ class Engine(ResumeSupport):
         removed = self.remove_import_artifacts(list(docs.values()), metadata)
         if removed:
             self.report['removed_properties'] = removed
-            yield self.emit('message', message='Propriétés techniques Anytype retirées : '
+            yield self.emit('message', message='Anytype bookkeeping properties removed: '
                             + ', '.join(sorted({item['name'] for item in removed})) + '.')
         widgets = self.import_widgets(entries, docs)
         if widgets:
             self.report['widgets'] = widgets
             count = sum(widget['status'] == 'created' for widget in widgets)
             yield self.emit('message', message=f'Overview Anytwo : {count} widget(s) ajouté(s), {len(widgets)-count} déjà présent(s).')
-        for warning in sorted(self.widget_warnings):
+        orphans = self.import_orphan_files()
+        if orphans:
+            imported = sum(row['status'] == 'imported' for row in orphans)
+            yield self.emit('message', message=f'Fichiers sans objet : {imported} importé(s), '
+                            f'{len(orphans)-imported} indisponible(s).')
+        elif self.report.get('orphan_files_pending') and not self.plan.get('orphan_files', True):
+            yield self.emit('message', message='Files without an object left in the source (option disabled).')
+        starring = self.plan.get('import_favorites', True)
+        favorites = self.import_favorites(entries, write=starring)
+        if favorites:
+            self.report['favorites'] = favorites
+            starred = sum(favorite['status'] == 'created' for favorite in favorites)
+            yield self.emit('message', message=f'Anytwo favourites: {starred} added, {len(favorites)-starred} already present.')
+        elif not starring and self.report.get('favorites_announced'):
+            yield self.emit('message', message='Favourites of the source left aside (option disabled).')
+        for warning in sorted(self.widget_warnings | self.general_warnings):
             yield self.emit('message', message='! '+warning)
         self.save_resume_state()
         self.finish_report()

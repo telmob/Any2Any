@@ -5,7 +5,7 @@ function harness({exists=true,busy=false,confirm=true,fail=false}={}){
  const calls=[],state={exists,busy},elements=[];
  const create=tag=>{const el={tag,textContent:'',hidden:false,disabled:false,isConnected:true,children:[],
   append(...nodes){this.children.push(...nodes);},setAttribute(){},addEventListener(name,fn){this[name]=fn;}};elements.push(el);return el;};
- const window={confirm:()=>confirm,Any2AnyI18n:{t:s=>s}};
+ const window={confirm:()=>confirm};
  const ctx={window,document:{createElement:create},fetch:async(path,options)=>{
   calls.push([path,options]);const clear=path.endsWith('/clear');
   if(clear&&!fail)state.exists=false;
@@ -17,7 +17,7 @@ function harness({exists=true,busy=false,confirm=true,fail=false}={}){
 }
 (async()=>{
  let h=harness();await flush();assert.equal(h.card.box.hidden,false);assert.equal(h.card.button.disabled,false);
- assert(h.card.box.children.some(el=>el.textContent==='Chaque import effectué enregistre un journal pour permettre la reprise.'));
+ assert(h.card.box.children.some(el=>el.textContent==='Each import saves a journal so it can be resumed.'));
  assert(h.card.box.children.some(el=>el.tag==='ul'&&el.children.length===2));
  assert.equal(h.calls.filter(([p])=>p.endsWith('/clear')).length,0,'Displaying a report never deletes data');
  h=harness({confirm:false});await flush();await h.card.button.click();assert.equal(h.calls.length,1);

@@ -43,8 +43,8 @@ class MigrationTests(unittest.TestCase):
                            {'b':'Ma sous-page'},False,lambda *_:None,warnings)
         self.assertIn('> Attention : collection ou vue intégrée non importée.',text)
         self.assertIn('any://o/dest/targetb',text)
-        self.assertIn('Collection / vue intégrée non reproduite',warnings)
-        self.assertIn('Couleur d’arrière-plan de bloc',warnings)
+        self.assertIn('Embedded collection / view not reproduced',warnings)
+        self.assertIn('Block background color',warnings)
 
     def test_property_types(self):
         self.assertEqual(column_shape('checkbox',True,set())[0],'boolean')
@@ -77,7 +77,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(len(result['objects']),2)
         self.assertEqual(set(x[0] for x in ids),{'Ma super page','Ma sous-page'})
         self.assertTrue(any('Lié à' in r for r in next(o for o in result['objects'] if o['source_id']=='b')['reason']))
-        self.assertIn('Collection / vue intégrée non reproduite',result['warnings'])
+        self.assertIn('Embedded collection / view not reproduced',result['warnings'])
         self.assertTrue(set_body.called)
         self.assertTrue(set_value.called)
 

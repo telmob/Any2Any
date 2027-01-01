@@ -24,36 +24,36 @@ const group=properties=>({review_id:'review',collection_name:'Source name',prope
  let h=harness(group([row('a'),row('b',[])]));
  assert.equal(h.nodes.filter(node=>node.className==='overlay property-matching-overlay').length,1);
  assert.equal(h.checks().length,1);assert.equal(h.checks()[0].checked,true);
- assert(h.nodes.some(node=>node.textContent==='Aucune'));
- await h.button('Valider les correspondances').handlers.click();assert.equal(await h.promise,true);
+ assert(h.nodes.some(node=>node.textContent==='None'));
+ await h.button('Confirm mappings').handlers.click();assert.equal(await h.promise,true);
  assert.deepEqual(h.calls,[['/api/import/properties',{request_id:'job',review_id:'review',choices:{a:'p',b:null}}]]);
 
  h=harness(group([row('a'),row('b',[{...candidate,id:'p2'}])]));
- h.button('Tout créer séparément').handlers.click();assert(h.checks().every(node=>!node.checked));
- h.button('Tout réutiliser').handlers.click();assert(h.checks().every(node=>node.checked));
+ h.button('Create all separately').handlers.click();assert(h.checks().every(node=>!node.checked));
+ h.button('Reuse all').handlers.click();assert(h.checks().every(node=>node.checked));
  h.checks()[0].checked=false;
- await h.button('Valider les correspondances').handlers.click();await h.promise;
+ await h.button('Confirm mappings').handlers.click();await h.promise;
  assert.deepEqual(h.calls[0][1].choices,{a:null,b:'p2'});
 
  h=harness(group([row('a'),row('b')]));assert(h.checks().every(node=>!node.checked),'Ambiguous matches must not be preselected');
  h.checks().forEach(node=>node.checked=true);
- await h.button('Valider les correspondances').handlers.click();assert.equal(h.calls.length,0);
- h.checks()[1].checked=false;await h.button('Valider les correspondances').handlers.click();await h.promise;
+ await h.button('Confirm mappings').handlers.click();assert.equal(h.calls.length,0);
+ h.checks()[1].checked=false;await h.button('Confirm mappings').handlers.click();await h.promise;
  assert.deepEqual(h.calls[0][1].choices,{a:'p',b:null});
 
  h=harness(group([row('a',[candidate,{...candidate,id:'p2'}])]));h.checks()[0].checked=true;
- await h.button('Valider les correspondances').handlers.click();assert.equal(h.calls.length,0);
+ await h.button('Confirm mappings').handlers.click();assert.equal(h.calls.length,0);
  h.nodes.find(node=>node.tag==='select').value='p2';
- await h.button('Valider les correspondances').handlers.click();await h.promise;assert.equal(h.calls[0][1].choices.a,'p2');
+ await h.button('Confirm mappings').handlers.click();await h.promise;assert.equal(h.calls[0][1].choices.a,'p2');
 
- h=harness(group([row('a')]),{fail:true});await h.button('Valider les correspondances').handlers.click();
- assert(h.nodes.some(node=>node.textContent==='Try again'));assert.equal(h.button('Valider les correspondances').disabled,false);
+ h=harness(group([row('a')]),{fail:true});await h.button('Confirm mappings').handlers.click();
+ assert(h.nodes.some(node=>node.textContent==='Try again'));assert.equal(h.button('Confirm mappings').disabled,false);
 
- h=harness(group([row('a')]));await h.button('Arrêter l’import').handlers.click();assert.equal(await h.promise,false);
+ h=harness(group([row('a')]));await h.button('Stop import').handlers.click();assert.equal(await h.promise,false);
  assert.deepEqual(h.calls,[['/api/import/cancel',{request_id:'job'}]]);
 
  h=harness(group([{...row('old',[]),locked:true,target:candidate},row('new',[])]));
- assert.equal(h.checks().length,0);await h.button('Valider les correspondances').handlers.click();await h.promise;
+ assert.equal(h.checks().length,0);await h.button('Confirm mappings').handlers.click();await h.promise;
  assert.deepEqual(h.calls[0][1].choices,{new:null});
  console.log('7 collection property-matching UI scenarios passed.');
 })().catch(error=>{console.error(error);process.exit(1);});

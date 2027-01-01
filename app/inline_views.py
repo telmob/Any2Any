@@ -37,7 +37,7 @@ def property_names(view):
 
 def ui_field(converter,name):
     fields=converter.fields(name)
-    if len(fields)!=1:raise UnsupportedView('Propriété de vue en ligne ambiguë : '+str(name))
+    if len(fields)!=1:raise UnsupportedView('Ambiguous inline view property: '+str(name))
     path,spec,form=fields[0]
     return (path if path in ('any.name','createdAt') else path.split('.',1)[1]),spec,form
 
@@ -47,7 +47,7 @@ def ui_clause(converter,node,identity,*,inactive=False):
     if not inactive:
         converter.predicate(node)
     if 'filters' in node:
-        if not node['filters']:raise UnsupportedView('Groupe vide non représentable par le client Inline view')
+        if not node['filters']:raise UnsupportedView('Empty group cannot be represented by the Inline view client')
         return {'id':identity,'kind':'group','conjunction':node['operator'],
                 'children':[ui_clause(converter,n,identity+'-'+str(i)) for i,n in enumerate(node['filters'])]}
     prop,spec,form=ui_field(converter,node['property'])
@@ -62,20 +62,19 @@ def ui_clause(converter,node,identity,*,inactive=False):
         condition.update({'values':[]} if kind=='choice' else {'value':''})
         return {'id':identity, 'propertyId':prop, 'condition':condition}
     if fmt in ('text','url','email','phone'):
-        operator={'equal':'is','not_equal':'is-not','contains':'contains','not_contains':'does-not-contain',
-                  'notion_contains':'contains','notion_not_contains':'does-not-contain'}.get(op)
+        operator={'equal':'is','not_equal':'is-not','contains':'contains','not_contains':'does-not-contain'}.get(op)
         if operator is None:raise UnsupportedView('Condition texte non transposable dans une vue en ligne')
-        if not isinstance(value,str) or (not inactive and not value.strip()):raise UnsupportedView('Filtre texte vide ignoré par le client Inline view')
+        if not isinstance(value,str) or (not inactive and not value.strip()):raise UnsupportedView('Empty text filter ignored by the Inline view client')
         condition={'kind':'text','operator':operator,'value':str(value)}
     elif fmt=='number':
         operator={'equal':'eq','not_equal':'neq','greater':'gt','less':'lt','greater_or_equal':'gte','less_or_equal':'lte'}.get(op)
-        if operator is None:raise UnsupportedView('Condition numérique non transposable dans une vue en ligne')
+        if operator is None:raise UnsupportedView('Numeric condition cannot be mapped to an inline view')
         try:
             if isinstance(value,bool) or not math.isfinite(float(value)):raise ValueError()
-        except (ValueError,TypeError):raise UnsupportedView('Valeur numérique de filtre invalide')
+        except (ValueError,TypeError):raise UnsupportedView('Invalid numeric filter value')
         condition={'kind':'number','operator':operator,'value':'' if op=='exists' else str(value)}
     elif fmt=='checkbox':
-        if op not in ('equal','not_equal') or not isinstance(value,bool):raise UnsupportedView('Filtre booléen non transposable')
+        if op not in ('equal','not_equal') or not isinstance(value,bool):raise UnsupportedView('Boolean filter cannot be mapped')
         condition={'kind':'boolean','value':value if op=='equal' else not value}
     elif fmt in ('select','multi_select','objects'):
         operator={'in':'contains','not_in':'does-not-contain','all_in':'is',
@@ -84,7 +83,7 @@ def ui_clause(converter,node,identity,*,inactive=False):
         values=converter.value(value,spec,form)
         if op in ('equal','not_equal'):
             values = values if isinstance(values,list) else [values]
-        if not values and not inactive:raise UnsupportedView('Filtre de liste vide ignoré par le client Inline view')
+        if not values and not inactive:raise UnsupportedView('Empty list filter ignored by the Inline view client')
         # The client turns raw object IDs into any:// references itself.
         if fmt=='objects':values=[v.removeprefix('any://') for v in values]
         # The client interprets several relation values as ALL, even for
@@ -100,8 +99,7 @@ def ui_clause(converter,node,identity,*,inactive=False):
         condition={'kind':'choice','operator':operator,'values':values}
     elif fmt=='date':
         if node.get('include_time') or form.get('type')=='datetime':raise UnsupportedView('Filtre avec heure non transposable en ligne')
-        operator={'equal':'is','not_equal':'is-not','greater':'after','greater_or_equal':'on-or-after',
-                  'notion_date_before':'before'}.get(op)
+        operator={'equal':'is','not_equal':'is-not','greater':'after','greater_or_equal':'on-or-after'}.get(op)
         if operator is None:raise UnsupportedView('Condition date non transposable en ligne')
         condition={'kind':'date','operator':operator,'value':converter.value(value,spec,form)['$date'][:10]}
     else:raise UnsupportedView('Format de filtre non transposable en ligne : '+str(fmt))
@@ -117,7 +115,7 @@ def ui_clauses(converter, nodes, prefix, issues):
         except UnsupportedView:
             if not inactive:
                 raise
-            issues.add('Contrôle de filtre vide sans propriété compatible : '+str(node.get('property')))
+            issues.add('Empty filter control without a compatible property: '+str(node.get('property')))
     return clauses
 
 
@@ -147,18 +145,18 @@ def inline_records(converter,block,scope,instance,issues,*,native_layouts=False)
                     converter, {**view, 'group_settings': group}, scope, query, settings, issues)
                 query['anyUi']['source'] = {'kind':'collection','id':scope}
             if not native_layouts and layout not in ('list','gallery'):
-                issues.add('Disposition de vue en ligne adaptée en liste : '+layout)
+                issues.add('Inline view layout converted to a list: '+layout)
                 layout='list'
             if view.get('group_by') and (not native_layouts or layout != 'board'):
                 raise UnsupportedView('Regroupement non pris en charge par cette disposition en ligne')
             records.append({'id':instance+'.list' if not records else instance+'.view-'+str(index),
-                'dataview':instance,'name':view.get('name') or 'Vue Anytype','pos':f'a{index:06d}',
+                'dataview':instance,'name':view.get('name') or 'Anytype view','pos':f'a{index:06d}',
                 'layout':layout,'query':query,'layoutSettings':settings, **({'icon':view['icon']} if view.get('icon') else {})})
         except (UnsupportedView,ValueError,TypeError,KeyError) as exc:
             failed.append(str(exc))
             if index==0:active_failed=True
     if not records:raise UnsupportedView('; '.join(failed))
-    if len(records)>1:issues.add('Vue en ligne : première vue affichée ; autres vues conservées comme vues enregistrées')
+    if len(records)>1:issues.add('Inline view: first view displayed; other views kept as saved views')
     if active_failed:
-        raise UnsupportedView('Vue active non convertible : '+failed[0])
+        raise UnsupportedView('Active view cannot be converted: '+failed[0])
     return records,failed

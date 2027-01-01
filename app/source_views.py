@@ -57,13 +57,13 @@ def source_value(doc, key, fallback=None):
 
 
 def matches_filter(node, doc, item):
-    if not isinstance(node,dict):raise UnsupportedView('Filtre source mal formé')
+    if not isinstance(node,dict):raise UnsupportedView('Malformed source filter')
     if 'filters' in node:
         if node.get('operator') not in ('and','or'):raise UnsupportedView('Groupe de filtres inconnu')
         values=[matches_filter(n,doc,item) for n in node['filters']]
         return all(values) if node['operator']=='and' else any(values)
     if any(node.get(k) for k in ('date_preset','nested_property','include_time')):
-        raise UnsupportedView('Filtre dynamique non évalué pour la découverte')
+        raise UnsupportedView('Dynamic filter not evaluated during discovery')
     value=source_value(doc,node.get('property'),item)
     other=node.get('value');op=node.get('condition')
     if op=='exists':return value is not MISSING
@@ -88,7 +88,7 @@ def matches_filter(node, doc, item):
         try:return {'greater':lambda:value>other,'less':lambda:value<other,
                     'greater_or_equal':lambda:value>=other,'less_or_equal':lambda:value<=other}[op]()
         except TypeError:return False
-    raise UnsupportedView('Condition de découverte non prise en charge : '+str(op))
+    raise UnsupportedView('Unsupported discovery condition: '+str(op))
 
 
 class SourceViews:
@@ -107,7 +107,7 @@ class SourceViews:
         if oid not in self.docs:
             doc=self.read_cached(oid)
             if doc is None:doc=self.source.object_detail(self.sid,oid)
-            if not isinstance(doc,dict):raise APIError('Définition de vue source invalide')
+            if not isinstance(doc,dict):raise APIError('Invalid source view definition')
             self.docs[oid]={**doc,'id':oid}
             self.cache_read(oid,self.docs[oid])
         return self.docs[oid]
@@ -135,7 +135,7 @@ class SourceViews:
                 key=host.get('internal_key')
                 if not key:raise UnsupportedView('Identifiant interne du type source absent')
                 source={'types':[key]}
-            if not isinstance(source,dict):raise UnsupportedView('Source de vue non déterminée')
+            if not isinstance(source,dict):raise UnsupportedView('View source not determined')
             types=set().union(*(self.type_keys(t) for t in source.get('types',[])))
             ids=[]
             for oid,item in self.items.items():

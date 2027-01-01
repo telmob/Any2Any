@@ -41,7 +41,7 @@ def publish(require_windows=False):
     try:release=request(base+'/releases/tags/'+tag,token)
     except urllib.error.HTTPError as exc:
         if exc.code!=404:raise
-        release=request(base+'/releases',token,{'tag_name':tag,'target_commitish':sha,'name':'Any2Any '+VERSION+' — Anytype + Notion',
+        release=request(base+'/releases',token,{'tag_name':tag,'target_commitish':sha,'name':'Any2Any '+VERSION+' — Anytype → Anytwo',
                                                 'body':notes,'draft':True,'prerelease':True},method='POST')
     if not release['draft']:
         raise ValueError('Release already published; refusing to overwrite it')

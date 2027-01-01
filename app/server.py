@@ -1,4 +1,4 @@
-"""Local Anytype / Notion → Anytwo migrator. Python 3.10+; no remote hosting."""
+"""Local Anytype → Anytwo migrator. Python 3.10+; no remote hosting."""
 from __future__ import annotations
 import argparse
 import base64
@@ -14,7 +14,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from app_version import VERSION
-from api_clients import Anytype, Anytwo, APIError, discover_anytwo_port, probe_anytwo, candidate_anytwo_ports
+from api_clients import (Anytype, Anytwo, APIError, discover_anytwo_port, probe_anytwo,
+                         candidate_anytwo_ports, with_builtin_types)
 from logic import build_inventory, summary_inventory, simulate
 from migration import Engine
 from import_journal import ImportJournal, journal_files, purge, last_run, source_data
@@ -64,32 +65,15 @@ def resume_data(source=None,target=None):
     return {'exists':exists,'bytes':total,'busy':IMPORT_LOCK.locked(),'last':latest}
 
 
-def import_data(kind,source=None,clear=False):
-    if kind not in ('anytype','notion'):raise ValueError('Source inconnue.')
+def import_data(kind='anytype',source=None,clear=False):
+    if kind != 'anytype':raise ValueError('Unknown source.')
     if STATE['demo']:return {'exists':False,'concerned':False,'busy':False}
-    if kind=='anytype':
-        path=CONFIG_DIR/'imports.sqlite3'
-        if clear:
-            if source:source_data(path,source,delete=True)
-            else:purge(path)
-        exists=source_data(path)
-        concerned=bool(source and source_data(path,source))
-    else:
-        session=STATE.get('notion',{})
-        identity=session.get('identity') or {}
-        current=str(identity.get('workspace_id') or identity.get('workspace_name') or '')
-        checkpoint=session.get('read_checkpoint') or {}
-        cache=checkpoint.get('cache')
-        exists=bool(session.get('import_checkpoint') or (cache and cache.values))
-        concerned=bool(exists and source and source==current)
-        if clear and (not source or concerned):
-            from notion_routes import access
-            with access():
-                session.pop('read_checkpoint',None);session.pop('import_checkpoint',None)
-                session.pop('jobs',None);session.pop('selections',None)
-                client=session.get('client')
-                if client:client._read_cache=None;client._child_cache={}
-                exists=False;concerned=False
+    path=CONFIG_DIR/'imports.sqlite3'
+    if clear:
+        if source:source_data(path,source,delete=True)
+        else:purge(path)
+    exists=source_data(path)
+    concerned=bool(source and source_data(path,source))
     return {'exists':exists,'concerned':concerned,'busy':IMPORT_LOCK.locked()}
 
 
@@ -161,13 +145,10 @@ def load_settings():
         return {'anytwo_port': data.get('anytwo_port', 31310),
                 'anytype_port': data.get('anytype_port', 31009),
                 'anytype_key': protected_decode(data.get('anytype_key', '')),
-                'anytype_remember':bool(data.get('anytype_remember',bool(data.get('anytype_key')) or secure_storage())),
-                'notion_token':protected_decode(data.get('notion_token','')),
-                'notion_remember':bool(data.get('notion_token')),
-                'source_kind':data.get('source_kind','notion' if RUNTIME_PROFILE.name=='notion-dev' else 'anytype')}
+                'anytype_remember':bool(data.get('anytype_remember',bool(data.get('anytype_key')) or secure_storage()))}
     except (OSError, ValueError, TypeError):
-        return {'anytwo_port': 31310, 'anytype_port': 31009, 'anytype_key': '', 'anytype_remember':secure_storage(), 'notion_token':'','notion_remember':False,
-                'source_kind':'notion' if RUNTIME_PROFILE.name=='notion-dev' else 'anytype'}
+        return {'anytwo_port': 31310, 'anytype_port': 31009, 'anytype_key': '',
+                'anytype_remember':secure_storage()}
 
 
 def save_settings():
@@ -177,22 +158,15 @@ def save_settings():
     def encoded(value,keep):
         if not value or not keep:return ''
         result=protected_encode(value)
-        if not result:raise APIError('Mémorisation sécurisée indisponible. Décochez la mémorisation pour utiliser la session seulement.')
+        if not result:raise APIError('Secure storage unavailable. Disable remembering to use this session only.')
         return result
     data={'anytwo_port':settings.get('anytwo_port'), 'anytype_port':settings.get('anytype_port',31009),
-          'anytype_key':encoded(settings.get('anytype_key'),remember),'anytype_remember':remember,
-          'source_kind':settings.get('source_kind','notion'),
-          'notion_token':encoded(settings.get('notion_token'),settings.get('notion_remember'))}
+          'anytype_key':encoded(settings.get('anytype_key'),remember),'anytype_remember':remember}
     write_private_text(CONFIG_PATH,json.dumps(data,ensure_ascii=False,indent=2))
 
 
 def save_report_file(name,report):
     write_private_text(private_dir(CONFIG_DIR/'reports')/name,json.dumps(report,ensure_ascii=False,indent=2))
-
-
-def save_notion_report(report):
-    save_report_file('notion-'+str(report['id'])+'.json',report)
-    with LOCK:STATE['latest_report']=report
 
 
 def demo_inventory(space_id):
@@ -201,14 +175,14 @@ def demo_inventory(space_id):
         fields = [{'key':'rating','value':4}] if type_ in ('book', 'movie') else []
         return {'id': id_, 'name': name, 'type': type_, 'layout': layout,
                 'raw': {'properties': fields}}
-    cols = [obj('col-books','Ma bibliothèque','collection','collection'),
-            obj('col-films','Films à voir','collection','collection'),
+    cols = [obj('col-books','My library','collection','collection'),
+            obj('col-films','Films to watch','collection','collection'),
             obj('col-projects','Mes projets','collection','collection')]
     objs = [obj('book-dune','Dune','book'), obj('book-1984','1984','book'),
             obj('book-author','Frank Herbert','author'),obj('film-dune','Dune (film)','movie'),
             obj('film-inter','Interstellar','movie'),obj('proj-one','Refonte du site','task'),
             obj('stand-1','Notes personnelles','note','note'),
-            obj('stand-2','Idées de lecture','page'),obj('stand-3','Réunion du lundi','page'),
+            obj('stand-2','Reading ideas','page'),obj('stand-3','Monday meeting','page'),
             obj('contact','Camille Martin','contact')]
     groups = [
         {'id':'type-author','key':'author','name':'Authors','layout':'basic','generic':False,'items':[objs[2]]},
@@ -282,19 +256,19 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self):
         content_type = self.headers.get('Content-Type','')
         if not content_type.startswith('application/json'):
-            raise ValueError('Requête JSON attendue.')
+            raise ValueError('JSON request expected.')
         size = int(self.headers.get('Content-Length', '0'))
         if not 0 <= size <= 1_000_000:
-            raise ValueError('Requête trop volumineuse.')
+            raise ValueError('Request too large.')
         return json.loads(self.rfile.read(size) or b'{}')
 
     def do_GET(self):
         if not self._host_ok():
-            return self.response({'error':'Hôte refusé.'}, 403)
+            return self.response({'error':'Host refused.'}, 403)
         path = urllib.parse.urlsplit(self.path).path
         if path == '/':
             path = '/index.html'
-        if path in ('/index.html', '/app.js', '/style.css', '/pair.html', '/pair.js', '/i18n.js', '/import-data.js', '/report.js', '/privacy.js', '/property-matching.js', '/anytwo-logo.png', '/anytype-logo.svg', '/notion.js'):
+        if path in ('/index.html', '/app.js', '/style.css', '/pair.html', '/pair.js', '/import-data.js', '/report.js', '/privacy.js', '/property-matching.js', '/anytwo-logo.png', '/anytype-logo.svg'):
             file = STATIC / path.lstrip('/')
             if file.exists():
                 data = file.read_bytes()
@@ -304,20 +278,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 return
         if not self._origin_ok():
-            self.response({'error': 'Origine refusée.'}, 403)
+            self.response({'error': 'Origin refused.'}, 403)
             return
         try:
-            if path.startswith('/api/notion/'):
-                from notion_routes import handle
-                return self.response(handle('GET',path,{},STATE,save_settings,protected_encode,urllib.parse.urlsplit(self.path).query))
             if path == '/api/check/anytype':
                 if STATE['demo']:
-                    return self.response({'state':'ok','detail':'Mode démonstration'})
+                    return self.response({'state':'ok','detail':'Demo mode'})
                 s = STATE['settings']
                 return self.response(Anytype(s['anytype_port'], s['anytype_key']).check())
             if path == '/api/check/anytwo':
                 if STATE['demo']:
-                    return self.response({'state':'ok','detail':'Mode démonstration','port':31310})
+                    return self.response({'state':'ok','detail':'Demo mode','port':31310})
                 with LOCK:
                     preferred = STATE['settings'].get('anytwo_port')
                 port = discover_anytwo_port(preferred)
@@ -331,10 +302,10 @@ class Handler(BaseHTTPRequestHandler):
                 # Probe first configured port for an actionable status instead of a generic error.
                 initial = int(preferred or 31310)
                 diagnostics = probe_anytwo(initial)
-                if 'Connexion impossible' in diagnostics.get('detail', ''):
+                if 'Connection failed' in diagnostics.get('detail', ''):
                     diagnostics['detail'] = (
-                        f'Anytwo non détecté (port {initial}). Vérifiez que le client est ouvert '
-                        'et que son moteur local est démarré. Vous pouvez saisir le port utilisé par any.exe.')
+                        f'Anytwo not detected (port {initial}). Check that the client is open '
+                        'and that its local engine is running. You can enter the port used by any.exe.')
                 diagnostics['tested_ports'] = candidate_anytwo_ports(preferred)
                 return self.response(diagnostics)
             if path == '/api/spaces':
@@ -356,7 +327,8 @@ class Handler(BaseHTTPRequestHandler):
                     inventory = demo_inventory(sid)
                 else:
                     s = STATE['settings']
-                    inventory = build_inventory(Anytype(s['anytype_port'], s['anytype_key']), sid)
+                    inventory = build_inventory(Anytype(s['anytype_port'], s['anytype_key']), sid,
+                                               include_hidden=True)
                 with LOCK:
                     STATE['inventories'][sid] = inventory
                 return self.response(summary_inventory(inventory))
@@ -369,9 +341,23 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     collections = Anytwo(STATE['settings']['anytwo_port']).collections(sid)
                 return self.response({'collections':collections})
+            if path == '/api/types':
+                qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                sid = qs.get('space_id', [''])[0]
+                if STATE['demo']:
+                    types = [{'id':'target-task','key':'task','name':'Task'},
+                             {'id':'target-bookmark','key':'bookmark','name':'Bookmark'},
+                             {'id':'target-profile','key':'profile','name':'Contact'}]
+                elif not sid:
+                    # Destination space to be created: it has no list yet
+                    # to read, but it will start with the core types.
+                    types = with_builtin_types([])
+                else:
+                    types = Anytwo(STATE['settings']['anytwo_port']).types(sid)
+                return self.response({'types':types})
             if path == '/api/report/latest':
                 if STATE.get('latest_report') is None:
-                    return self.response({'error':'Pas de rapport disponible.'},404)
+                    return self.response({'error':'No report available.'},404)
                 return self.response(STATE['latest_report'])
             if path == '/api/import-data':
                 qs=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -390,31 +376,20 @@ class Handler(BaseHTTPRequestHandler):
                                       'demo':STATE['demo'],
                                       'profile':RUNTIME_PROFILE.name,
                                       'version':VERSION,
-                                      'notion_available':True,
-                                      'notion_import_available':not STATE['demo'],
-                                      'choose_source_on_start':RUNTIME_PROFILE.name=='unified',
-                                      'notion_has_token':bool(s.get('notion_token')),
-                                      'source_kind':s.get('source_kind','notion' if RUNTIME_PROFILE.name=='notion-dev' else 'anytype')})
+                                      'source_kind':'anytype'})
             self.response({'error':'Ressource introuvable'},404)
         except (APIError, ValueError, KeyError, TypeError, OSError) as exc:
             self.fail(exc)
 
     def do_POST(self):
         if not self._host_ok():
-            return self.response({'error':'Hôte refusé.'}, 403)
+            return self.response({'error':'Host refused.'}, 403)
         if not self._origin_ok():
-            return self.response({'error':'Origine refusée.'},403)
+            return self.response({'error':'Origin refused.'},403)
         try:
             data = self._json()
             path = urllib.parse.urlsplit(self.path).path
-            if path.startswith('/api/notion/'):
-                from notion_routes import handle
-                return self.response(handle('POST',path,data,STATE,save_settings,protected_encode,
-                                            import_lock=IMPORT_LOCK,save_report=save_notion_report))
             if path == '/api/config':
-                if 'source_kind' in data:
-                    if data['source_kind'] not in ('anytype','notion'):raise ValueError('Source inconnue.')
-                    STATE['settings']['source_kind']=data['source_kind']
                 if STATE['demo']:
                     return self.response({'ok':True})
                 s = STATE['settings']
@@ -427,18 +402,18 @@ class Handler(BaseHTTPRequestHandler):
                 if 'anytype_key' in data:
                     s['anytype_key'] = str(data['anytype_key']).strip()
                 if 'anytype_remember' in data:
-                    if not isinstance(data['anytype_remember'],bool):raise ValueError('Choix de mémorisation invalide.')
+                    if not isinstance(data['anytype_remember'],bool):raise ValueError('Invalid storage preference.')
                     s['anytype_remember']=data['anytype_remember']
                 save_settings()
                 return self.response({'ok':True})
             if path == '/api/import-data/clear':
-                if not IMPORT_LOCK.acquire(blocking=False):return self.response({'error':'Un autre import est déjà en cours.'},409)
+                if not IMPORT_LOCK.acquire(blocking=False):return self.response({'error':'Another import is already running.'},409)
                 try:return self.response(import_data(data.get('source_kind','anytype'),data.get('source_space'),clear=True))
                 finally:IMPORT_LOCK.release()
             if path == '/api/resume/clear':
                 if STATE['demo']:return self.response({'removed_bytes':0})
                 if not IMPORT_LOCK.acquire(blocking=False):
-                    return self.response({'error':'Un autre import est déjà en cours.'},409)
+                    return self.response({'error':'Another import is already running.'},409)
                 try:
                     if data.get('last'):
                         last_run(CONFIG_DIR/'imports.sqlite3',delete=True,expected=data.get('run_id'));removed=0
@@ -447,7 +422,7 @@ class Handler(BaseHTTPRequestHandler):
                 except APIError as exc:
                     return self.response({'error':str(exc)},409 if exc.status==409 else 500)
                 except OSError:
-                    return self.response({'error':'Suppression des données de reprise incomplète. Réessayez après avoir fermé les autres instances.'},500)
+                    return self.response({'error':'Resume data deletion incomplete. Close other instances and try again.'},500)
                 finally:IMPORT_LOCK.release()
             if path == '/api/pair/start':
                 return self.response(Anytype(STATE['settings']['anytype_port']).challenge())
@@ -456,12 +431,11 @@ class Handler(BaseHTTPRequestHandler):
                     data.get('challenge_id',''), data.get('code',''))
                 key = result.get('api_key')
                 if not key:
-                    raise APIError('Anytype n’a pas renvoyé de clé API.')
+                    raise APIError('Anytype did not return an API key.')
                 STATE['settings']['anytype_key'] = key
                 save_settings()
                 return self.response({'ok':True,'remembered':bool(STATE['settings'].get('anytype_remember',secure_storage()))})
             if path == '/api/simulate':
-                if STATE['settings'].get('source_kind')=='notion':raise ValueError('Utilisez l’analyse Notion dédiée.')
                 self._stream_test(data)
                 return
             if path == '/api/import/properties':
@@ -471,7 +445,7 @@ class Handler(BaseHTTPRequestHandler):
                     pending=(job or {}).get('property_review')
                     if (not job or job['id']!=data.get('request_id') or not pending
                             or pending['id']!=data.get('review_id') or pending['ready'].is_set()):
-                        return self.response({'error':'Ce choix de propriétés n’est plus attendu.'},409)
+                        return self.response({'error':'This property choice is no longer pending.'},409)
                     try:pending['choices']=validate(pending['group'],data.get('choices'))
                     except APIError as exc:return self.response({'error':str(exc)},400)
                     pending['ready'].set()
@@ -491,18 +465,16 @@ class Handler(BaseHTTPRequestHandler):
             self.fail(exc)
 
     def _stream_import(self, plan):
-        if plan.get('source_kind')=='notion' or STATE['settings'].get('source_kind')=='notion':
-            return self.response({'error':'Import Notion non encore activé ; utilisez son analyse sans écriture.'},400)
         if STATE['demo']:
-            return self.response({'error':'Import réel désactivé dans le mode démonstration.'},400)
+            return self.response({'error':'Real import disabled in demo mode.'},400)
         sid=(plan.get('source_space') or {}).get('id')
         inventory=STATE['inventories'].get(sid)
         if inventory is None or not sid:
-            return self.response({'error':'Recharger l’inventaire Anytype avant l’import.'},400)
+            return self.response({'error':'Reload the Anytype inventory before importing.'},400)
         if plan.get('mode') != 'simple':
-            return self.response({'error':'Le mode synchronisation ne permet pas encore l’import réel.'},400)
+            return self.response({'error':'Synchronization mode does not support real import yet.'},400)
         if not IMPORT_LOCK.acquire(blocking=False):
-            return self.response({'error':'Un autre import est déjà en cours.'},409)
+            return self.response({'error':'Another import is already running.'},409)
         with LOCK:
             STATE['latest_report']=None
             job = {'id':str(uuid.uuid4()), 'cancel':threading.Event()}
@@ -512,7 +484,7 @@ class Handler(BaseHTTPRequestHandler):
         journal=None
         def check():
             if job['cancel'].is_set():
-                raise APIError('Import arrêté. Relancez la même sélection vers le même espace pour reprendre sans doublons.',499)
+                raise APIError('Import stopped. Run the same selection into the same space to resume without duplicates.',499)
         def send(event):
             self.wfile.write((json.dumps(event,ensure_ascii=False)+'\n').encode('utf-8'))
             self.wfile.flush()
@@ -550,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
             if engine is not None:
                 for result in engine.results.values():
                     if result['status'] in ('pending','created'):
-                        result['errors'].append('Traitement interrompu avant la fin de cet objet.')
+                        result['errors'].append('Processing interrupted before this object was completed.')
                         result['status']='partial' if result['target_id'] else 'error'
                 report=engine.finish_report(status='interrupted',error=str(exc))
             else:
@@ -582,7 +554,7 @@ class Handler(BaseHTTPRequestHandler):
         sid = (plan.get('source_space') or {}).get('id')
         inventory = STATE['inventories'].get(sid)
         if inventory is None:
-            return self.response({'error':'Inventaire manquant : rechargez l’espace.'},400)
+            return self.response({'error':'Inventory missing: reload the space.'},400)
         s = STATE['settings']
         api = DemoAnytype() if STATE['demo'] else Anytype(s['anytype_port'], s['anytype_key'])
         self._headers('application/x-ndjson; charset=utf-8')
@@ -613,7 +585,7 @@ def find_available(start):
             pass
         finally:
             sock.close()
-    raise RuntimeError('Aucun port web local disponible.')
+    raise RuntimeError('No local web port available.')
 
 
 def configure_runtime(profile_name):
@@ -625,11 +597,11 @@ def configure_runtime(profile_name):
 
 def main():
     if hasattr(sys.stdout,'reconfigure'):sys.stdout.reconfigure(encoding='utf-8',errors='replace')
-    parser = argparse.ArgumentParser(description='Any2Any : importer Anytype ou Notion dans Anytwo.')
-    parser.add_argument('--demo', action='store_true', help='Interface avec données fictives sans APIs')
-    parser.add_argument('--profile', choices=tuple(PROFILES), default=RUNTIME_PROFILE.name, help='Profil de configuration (application commune ou développement isolé)')
-    parser.add_argument('--port', type=int, default=None, help='Port web (par défaut : celui du profil)')
-    parser.add_argument('--no-browser', action='store_true', help='Ne pas ouvrir le navigateur')
+    parser = argparse.ArgumentParser(description='Any2Any: import Anytype into Anytwo.')
+    parser.add_argument('--demo', action='store_true', help='Interface with sample data, without APIs')
+    parser.add_argument('--profile', choices=tuple(PROFILES), default=RUNTIME_PROFILE.name, help='Settings profile (unified app or isolated development)')
+    parser.add_argument('--port', type=int, default=None, help='Web port (default: profile port)')
+    parser.add_argument('--no-browser', action='store_true', help='Do not open the browser')
     args = parser.parse_args()
     configure_runtime(args.profile)
     STATE['demo'] = args.demo
@@ -638,10 +610,10 @@ def main():
     port = find_available(args.port if args.port is not None else RUNTIME_PROFILE.port)
     server = ThreadingHTTPServer(('127.0.0.1',port), Handler)
     url = f'http://127.0.0.1:{port}'
-    print(f'Any2Any [{RUNTIME_PROFILE.name}] · Anytype / Notion → Anytwo : {url}', flush=True)
-    print(f'Configuration et rapports isolés : {CONFIG_DIR}',flush=True)
-    print('Anytype : API locale. Notion : API Internet. Les sources restent en lecture seule.',flush=True)
-    print('Mode démo : aucun import réel.' if args.demo else 'Import simple disponible : écriture dans Anytwo après confirmation.', flush=True)
+    print(f'Any2Any [{RUNTIME_PROFILE.name}] · Anytype → Anytwo: {url}', flush=True)
+    print(f'Isolated settings and reports: {CONFIG_DIR}',flush=True)
+    print('Anytype: local API. The source stays read-only.',flush=True)
+    print('Demo mode: no real import.' if args.demo else 'Simple import available: writes to Anytwo after confirmation.', flush=True)
     if not args.no_browser:
         threading.Timer(0.6, lambda:webbrowser.open(url)).start()
     try:

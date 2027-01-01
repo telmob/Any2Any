@@ -10,7 +10,7 @@ from api_clients import (
     APIError, Anytwo, target_write, create_space, create_collection,
     create_object, add_membership, list_columns, add_column, set_column_value,
     delete_column, set_markdown, append_markdown, attach_file, get_file_info, create_editor_block,
-    local_get, local_binary, unwrap_list, _segment,
+    local_get, local_binary, unwrap_list, owner_path, _segment,
 )
 
 def server_version(api):
@@ -28,22 +28,45 @@ __all__=[
     'APIError','Anytwo','target_write','create_space','create_collection',
     'create_object','add_membership','list_columns','add_column','set_column_value',
     'delete_column','set_markdown','append_markdown','attach_file','get_file_info','create_editor_block',
-    'local_get','local_binary','unwrap_list','_segment','set_space_icon',
-    'create_template','set_default_template',
+    'local_get','local_binary','unwrap_list','owner_path','_segment','set_space_icon',
+    'create_template','set_default_template','set_type_default_template',
+    'account_favorites_dataset','read_dataset_records','add_account_favorites',
 ]
 
 
-def create_template(api, sid, name, collections, emoji=None):
-    """The native client identifies templates by their reserved collection."""
+def create_template(api, sid, name, collections, emoji=None, type_key='page', issues=None):
+    """The native client identifies templates by their reserved collection.
+
+    A template is an object like any other: when the imported type is
+    mirrored, its template must BE that type, otherwise the creation button
+    of the type offers a page and the new object loses its columns.
+
+    Un type refusé par la destination ne doit pas coûter le template
+    lui-même : comme pour un objet ordinaire, il naît alors en page et le
+    rapport le dit, au lieu de disparaître de l'import.
+    """
     properties = {'any': {'name': name}, 'template': {'title': name, 'version': 1}}
     if emoji:
         properties['any']['icon'] = emoji
-    result = target_write(api, f'/spaces/{_segment(sid)}/objects', {
-        'type': 'page', 'collections': list(dict.fromkeys([*collections, 'template'])),
-        'initialProperties': properties})
-    if not result.get('objectId'):
-        raise APIError('Création du template : identifiant cible absent.')
-    return str(result['objectId'])
+    scopes = list(dict.fromkeys([*collections, 'template']))
+
+    def send(handle):
+        result = target_write(api, f'/spaces/{_segment(sid)}/objects', {
+            'type': str(handle or 'page'), 'collections': scopes,
+            'initialProperties': properties})
+        if not result.get('objectId'):
+            raise APIError('Template creation: destination identifier missing.')
+        return str(result['objectId'])
+
+    wanted = str(type_key or 'page')
+    try:
+        return send(wanted)
+    except APIError as exc:
+        if wanted == 'page' or exc.status not in (400, 404, 422):
+            raise
+    if issues is not None:
+        issues.append('Type « ' + wanted + ' » refusé par Anytwo : objet créé en page')
+    return send('page')
 
 
 def set_default_template(api, sid, cid, template_id, *, preserve_existing=False):
@@ -51,18 +74,28 @@ def set_default_template(api, sid, cid, template_id, *, preserve_existing=False)
     collection = local_get(api.port, '/v1'+path)
     current = (collection.get('meta') or {}).get('defaultTemplate')
     if preserve_existing and current and current != template_id:
-        raise APIError('La collection cible conserve son template par défaut existant.')
+        raise APIError('The destination collection keeps its existing default template.')
     target_write(api, path, {'meta': {'defaultTemplate': template_id}}, method='PATCH')
     saved = local_get(api.port, '/v1'+path)
     if (saved.get('meta') or {}).get('defaultTemplate') != template_id:
-        raise APIError('Le template par défaut n’a pas pu être confirmé.')
+        raise APIError('The default template could not be confirmed.')
+
+
+def set_type_default_template(api, sid, type_handle, template_id):
+    """The default template of a type follows the shape of a collection's."""
+    path = f'/spaces/{_segment(sid)}/types/{_segment(type_handle)}'
+    target_write(api, path, {'meta': {'defaultTemplate': template_id}}, method='PATCH')
+    saved = local_get(api.port, '/v1' + path)
+    record = saved.get('type') if isinstance(saved.get('type'), dict) else saved
+    if (record.get('meta') or {}).get('defaultTemplate') != template_id:
+        raise APIError('The default template of the type could not be confirmed.')
 
 
 def set_space_icon(api,sid,name,content,mime):
     """Use the same index-object file URI as the native space icon picker."""
     space=local_get(api.port,f'/v1/spaces/{_segment(sid)}')
     oid=space.get('spaceIndexObjectId')
-    if not oid:raise APIError('Objet index de l’espace indisponible pour son icône.')
+    if not oid:raise APIError('The space index object is unavailable for its icon.')
     fid=attach_file(api,sid,oid,name,content,mime)
     target_write(api,f'/spaces/{_segment(sid)}',{'iconCid':f'any://f/{sid}/{fid}'},method='PATCH')
     return fid
@@ -108,7 +141,7 @@ def add_overview_widgets(api, sid, widgets):
                     for ds in part.get('datasets', []) if ds.get('key') == 'entries'
                     and ds.get('module') == 'records' and ds.get('collection')), None)
     if not dataset:
-        raise APIError('Overview indisponible : jeu de données des widgets introuvable')
+        raise APIError('Overview unavailable: widget dataset not found')
 
     def read_rows():
         rows = {}
@@ -119,7 +152,7 @@ def add_overview_widgets(api, sid, widgets):
             batch = unwrap_list(result)
             if not batch or any(row['id'] in rows for row in batch):
                 if result.get('hasNext') or batch:
-                    raise APIError('Pagination des widgets Overview incomplète')
+                    raise APIError('Overview widget pagination incomplete')
                 return rows
             rows.update((row['id'], row) for row in batch)
             if not result.get('hasNext') and len(batch) < 200:
@@ -150,10 +183,97 @@ def add_overview_widgets(api, sid, widgets):
     if records:
         result = target_write(api, space+'/modify', {'objectId': root, 'dataset': dataset, 'records': records})
         if result.get('rejections'):
-            raise APIError('Anytwo a refusé un ou plusieurs widgets Overview')
+            raise APIError('Anytwo rejected one or more Overview widgets')
         saved = read_rows()
         for widget_id, fields in expected.items():
             actual = saved.get(widget_id, {})
             if any(actual.get(key) != value for key, value in fields.items()):
-                raise APIError('Un widget ajouté à Overview n’a pas pu être confirmé')
+                raise APIError('A widget added to Overview could not be confirmed')
+    return results
+def account_favorites_dataset(api):
+    """Locate the favourites of the account, which no space owns.
+
+    Measured against a running Anytwo on 2026-12-31: `/v1/account` names the
+    technical space of the account, the `favorites/v1` bundle lives there, and
+    its `entries` dataset takes one record per favourite, keyed by the
+    `any://o/<space>/<object>` address of the starred object. Starring is
+    therefore account level and crosses every space, exactly like the starred
+    list at the top of the sidebar.
+    """
+    account = local_get(api.port, '/v1/account')
+    tech = str(account.get('techSpaceId') or '')
+    if not tech:
+        raise APIError('Technical space of the account not found: favourites not carried over.')
+    space = f'/spaces/{_segment(tech)}'
+    bundle = local_get(api.port, f'/v1{space}/bundles/{_segment("favorites/v1")}').get('bundle', {})
+    root = bundle.get('rootId')
+    if not root:
+        raise APIError('Favourites unavailable: module identifier not found')
+    parts = local_get(api.port, f'/v1{space}/types/{_segment(root)}/parts').get('parts', [])
+    dataset = next((ds['collection'] for part in parts if part.get('key') == 'entries'
+                    for ds in part.get('datasets', []) if ds.get('key') == 'entries'
+                    and ds.get('module') == 'records' and ds.get('collection')), None)
+    if not dataset:
+        raise APIError('Favourites unavailable: dataset not found')
+    return space, root, dataset
+
+
+def read_dataset_records(api, space, root, dataset, incomplete, too_many):
+    """Read a whole records dataset, page by page, with its own error words."""
+    rows = {}
+    offset = 0
+    for _ in range(100):
+        result = local_get(api.port, f'/v1{space}/query', method='POST', body={
+            'objectId': root, 'dataset': dataset, 'sort': ['id'], 'offset': offset, 'limit': 200})
+        batch = unwrap_list(result)
+        if not batch or any(row['id'] in rows for row in batch):
+            if result.get('hasNext') or batch:
+                raise APIError(incomplete)
+            return rows
+        rows.update((row['id'], row) for row in batch)
+        if not result.get('hasNext') and len(batch) < 200:
+            return rows
+        offset += len(batch)
+    raise APIError(too_many)
+
+
+def add_account_favorites(api, sid, favorites):
+    """Star the imported copies of the objects the source had starred.
+
+    The row is keyed by the address of the destination object, so importing
+    the same object twice stars it once. A row the user unstarred by hand
+    carries `removed: true`: re-importing a starred object revives it, which
+    is what the second import is asking for. `name` is written because the
+    sidebar keeps its own copy of it; the icon stays the object's own.
+    """
+    space, root, dataset = account_favorites_dataset(api)
+    existing = read_dataset_records(api, space, root, dataset,
+                                    'Incomplete pagination of the favourites',
+                                    'Too many favourites: reading stopped')
+    position = max((row.get('pos') or '' for row in existing.values()), default='')
+    records, expected, results = [], {}, []
+    for favorite in favorites:
+        entry_id = 'any://o/' + sid + '/' + favorite['target_id']
+        old = existing.get(entry_id)
+        if old is not None and not old.get('removed'):
+            results.append({**favorite, 'status': 'existing'})
+            continue
+        position = next_overview_position(position)
+        fields = {'parentId': '', 'pos': position, 'removed': False,
+                  'name': str(favorite.get('name') or '')}
+        records.append({'id': entry_id, 'upsert': True, 'ops': [
+            {'type': '$set', 'path': key, 'value': value} for key, value in fields.items()]})
+        expected[entry_id] = fields
+        results.append({**favorite, 'status': 'created'})
+    if records:
+        result = target_write(api, space+'/modify', {'objectId': root, 'dataset': dataset, 'records': records})
+        if result.get('rejections'):
+            raise APIError('Anytwo refused one or more favourites')
+        saved = read_dataset_records(api, space, root, dataset,
+                                     'Incomplete pagination of the favourites',
+                                     'Too many favourites: reading stopped')
+        for entry_id, fields in expected.items():
+            actual = saved.get(entry_id, {})
+            if any(actual.get(key) != value for key, value in fields.items()):
+                raise APIError('An added favourite could not be confirmed')
     return results

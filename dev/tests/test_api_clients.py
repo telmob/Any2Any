@@ -3,7 +3,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
-from api_clients import Anytype, Anytwo, APIError, is_one_to_one_space
+from api_clients import Anytype, Anytwo, APIError, is_one_to_one_space, with_builtin_types
 
 class API(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
@@ -17,7 +17,10 @@ class API(BaseHTTPRequestHandler):
         elif path=='/v2/spaces/s1/collections/c1/objects': data={'data':[{'id':'b1','name':'Dune','type':'page'}], 'total':1, 'has_more':False}
         elif path=='/v2/spaces/s1/objects/b1': data={'id':'b1','properties':{'name':'Dune'},'blocks':[]}
         elif path=='/v1/spaces': data={'spaces':[{'id':'d1','name':'Destination'},{'id':'d2','name':'Bao'}, {'id':'d3','name':'_agentrepo'}, {'id':'d4','name':'Archives'}]}
+        elif path=='/v1/spaces/d1/types': data={'types':[{'id':'t-livre','xKey':'livre','name':'Livre'},{'id':'t-page','xKey':'page','name':'Page'},{'id':'t-cache','xKey':'secret','name':'Caché','hidden':True}]}
         elif path=='/v1/spaces/d1/collections': data={'collections':[{'id':'z1','name':'Bin','hidden':True},{'id':'t1','name':'Livres','xKey':'livres'}]}
+        elif path=='/v1/spaces/d5/types': data={'types':[{'id':'t-app','name':'Contacts','hidden':True},{'id':'t-prof','xKey':'profile','name':'Perfil'}]}
+        elif path=='/v1/spaces/d5/collections': data={'collections':[{'id':'k1','xKey':'contact','name':'Contatos'},{'id':'k2','xKey':'person','name':'Pessoas'},{'id':'k3','xKey':'organization','name':'Organizações'}]}
         else:status=404;data={'message':'not found'}
         response=json.dumps(data).encode()
         self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(response)));self.end_headers();self.wfile.write(response)
@@ -46,5 +49,39 @@ class APIClientsTests(unittest.TestCase):
         client=Anytwo(self.port)
         self.assertEqual([x['name'] for x in client.spaces()],['Archives','Destination'])
         self.assertEqual([x['name'] for x in client.collections('d1')],['Livres'])
+
+    def test_destination_types_carry_the_core_ones(self):
+        rows=Anytwo(self.port).types('d1')
+        names=[x['name'] for x in rows]
+        # Le type que l'espace a listé, et les types du noyau que l'écran doit
+        # pouvoir proposer même là où rien n'a encore été créé.
+        self.assertIn('Livre',names)
+        self.assertEqual({'Task','Bookmark','Profile','Note'}-set(names),set())
+        # Ni les objets système, ni les types cachés.
+        self.assertNotIn('Page',names)
+        self.assertNotIn('Caché',names)
+        # Une poignée connue sert d'identifiant : le miroir la résout par xKey.
+        self.assertEqual([x['id'] for x in rows if x.get('builtin') and x['name']=='Task'],['task'])
+
+    def test_a_space_that_already_names_its_task_type_is_not_doubled(self):
+        rows=with_builtin_types([{'id':'t-task','key':'task','name':'Tarefa'}])
+        self.assertEqual([x['name'] for x in rows if x['key']=='task'],['Tarefa'])
+        self.assertEqual(len([x for x in rows if x.get('builtin')]),3)
+
+    def test_the_contacts_app_is_offered_as_a_destination(self):
+        # The app's root is a hidden type row with no xKey: it is not a type.
+        # A contact is a Profile filed under the app's collections.
+        rows=Anytwo(self.port).types('d5')
+        self.assertNotIn('Contacts',[x['name'] for x in rows])
+        contacts=[x for x in rows if x.get('app')=='contacts']
+        self.assertEqual([x['name'] for x in contacts],
+                         ['Contatos','Contatos · Pessoas','Contatos · Organizações'])
+        self.assertEqual({x['id'] for x in contacts},{'t-prof'})
+        self.assertEqual({x['type_name'] for x in contacts},{'Perfil'})
+        self.assertEqual([x['collection_id'] for x in contacts],['k1','k2','k3'])
+        self.assertEqual(len({x['value'] for x in contacts}),3)
+
+    def test_no_contacts_rows_without_the_app(self):
+        self.assertEqual([x for x in Anytwo(self.port).types('d1') if x.get('app')],[])
 
 if __name__=='__main__':unittest.main()

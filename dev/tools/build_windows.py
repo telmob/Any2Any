@@ -21,11 +21,9 @@ def package_windows(bundle,root=ROOT,output=None):
     if not (bundle/'Any2Any.exe').is_file():raise ValueError('Missing Windows executable')
     if not (bundle/'_internal').is_dir():raise ValueError('Missing bundled runtime')
     contents={p.relative_to(bundle).as_posix():p.read_bytes() for p in bundle.rglob('*') if p.is_file()}
-    for name in ('README.md','README.en.md','LICENSE','CHANGELOG.md'):
+    for name in ('README.md','LICENSE','CHANGELOG.md'):
         contents['documentation/'+name]=(root/name).read_bytes()
-    for name in ('NOTES-TECHNIQUES.fr.md','NOTES-TECHNIQUES.en.md',
-                 'NOTION-API.fr.md','NOTION-API.en.md',
-                 'NOTION-IMPORT.fr.md','NOTION-IMPORT.en.md'):
+    for name in ('TECHNICAL-NOTES.md','IMPORT-FIDELITY.md'):
         contents['documentation/docs/'+name]=(root/'docs'/name).read_bytes()
     manifest={name:hashlib.sha256(content).hexdigest() for name,content in contents.items()}
     contents['documentation/BUILD.json']=json.dumps({'version':VERSION,'platform':'Windows x64','sha256':manifest},indent=2).encode()
@@ -54,15 +52,13 @@ def smoke_windows(archive):
                 except OSError:time.sleep(.2)
             else:raise RuntimeError('Bundled application did not start')
             assert config['version']==VERSION and config['profile']=='unified' and config['demo']
-            assert 'choose-notion' in opener.open(base+'/').read().decode()
-            assert b'NotionSource' in opener.open(base+'/notion.js').read()
+            page=opener.open(base+'/').read().decode()
+            assert 'source-space' in page and 'Notion' not in page
             for kind in ('anytype','anytwo'):assert json.load(opener.open(base+'/api/check/'+kind))['state']=='ok'
-            req=urllib.request.Request(base+'/api/notion/connect',data=b'{}',headers={'Content-Type':'application/json'},method='POST')
-            assert json.load(opener.open(req))['connected']
         finally:
             if proc.poll() is None:proc.terminate()
             proc.wait(timeout=15)
-    print('Extracted standalone EXE: both demo sources and embedded static files verified; no Python installation required.')
+    print('Extracted standalone EXE: demo source and embedded static files verified; no Python installation required.')
 
 
 def main():

@@ -33,7 +33,7 @@ def exclusive_lock(path):
             fcntl.flock(lock.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
     except OSError as exc:
         lock.close()
-        raise APIError('Un autre processus utilise le journal d’import. Attendez la fin de cet import.',409) from exc
+        raise APIError('Another process is using the import journal. Wait for that import to finish.',409) from exc
     return lock
 
 
@@ -50,7 +50,7 @@ def purge(path):
         files=journal_files(path)
         parent=path.parent.resolve()
         if any(item.is_symlink() or item.resolve().parent!=parent for item in files):
-            raise APIError('Suppression refusée : fichier de reprise hors du profil actif.')
+            raise APIError('Deletion refused: resume file is outside the active profile.')
         removed=0
         for item in files:
             removed+=item.stat().st_size
@@ -62,7 +62,7 @@ def purge(path):
 class ImportJournal:
     def __init__(self, path, source_space, target_account):
         if not source_space or not target_account:
-            raise APIError('Identité source ou compte Anytwo absent : reprise non sûre.')
+            raise APIError('Source identity or Anytwo account missing: cannot resume safely.')
         path = Path(path)
         private_dir(path.parent)
         self.lock = exclusive_lock(path.with_suffix('.lock'))
@@ -82,7 +82,7 @@ class ImportJournal:
         except (sqlite3.Error,OSError) as exc:
             if hasattr(self,'db'):self.db.close()
             self.lock.close()
-            raise APIError('Journal de reprise illisible ou non protégeable : aucune nouvelle copie créée.') from exc
+            raise APIError('Resume journal cannot be read or protected: no new copy created.') from exc
         self.base = json.dumps([str(source_space), str(target_account)])
         self.scope = self.base
         self.run_id=uuid.uuid4().hex;self.used=set()
@@ -112,7 +112,7 @@ class ImportJournal:
                 self.db.execute('INSERT OR REPLACE INTO journal VALUES (?,?,?,?)',
                     (self.scope, kind, str(key), encoded))
         except sqlite3.Error as exc:
-            raise APIError('Journal de reprise non enregistrable : import arrêté avant toute autre écriture.') from exc
+            raise APIError('Cannot save the resume journal: import stopped before any further write.') from exc
 
     def forget(self, kind, key):
         with self.db:
@@ -209,7 +209,7 @@ def last_run(path,delete=False,expected=None):
             row=db.execute('SELECT id FROM runs ORDER BY finished DESC LIMIT 1').fetchone()
             if not row:return False
             if delete:
-                if expected and row[0]!=expected:raise APIError('Le dernier import a changé : rechargez le bilan.',409)
+                if expected and row[0]!=expected:raise APIError('The last import has changed: reload the report.',409)
                 with db:
                     db.execute("DELETE FROM journal WHERE EXISTS (SELECT 1 FROM uses u WHERE u.run=? AND u.scope=journal.scope AND u.kind=journal.kind AND u.key=journal.key) AND NOT EXISTS (SELECT 1 FROM uses u WHERE u.run<>? AND u.scope=journal.scope AND u.kind=journal.kind AND u.key=journal.key)",(row[0],row[0]))
                     db.execute('DELETE FROM uses WHERE run=?',(row[0],));db.execute('DELETE FROM runs WHERE id=?',(row[0],))

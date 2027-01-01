@@ -11,8 +11,8 @@ def ensure_chat(api,sid):
         target_write(api,'/catalog/general-chat/setup',{'spaceId':sid})
         data=local_get(api.port,base+'/bundles/'+_segment(BUNDLE))
     root=(data.get('bundle') or {}).get('rootId')
-    if not root:raise APIError('Chat cible non vérifiable après création')
+    if not root:raise APIError('Target chat cannot be verified after creation')
     record=local_get(api.port,base+'/objects/'+_segment(root)).get('record',{})
     if ((record.get('type') or {}).get('layout') or {}).get('type')!='chat':
-        raise APIError('Chat cible non vérifiable après création')
+        raise APIError('Target chat cannot be verified after creation')
     return root

@@ -26,9 +26,23 @@ class APIError(Exception):
         self.not_sent = not_sent
 
 
+class FileUnavailable(APIError):
+    """The source accepted the request but never served the bytes.
+
+    Anytype answers for a file whose payload was never downloaded on this
+    device by holding the connection open. Treat it as a missing file, not as
+    a broken API: the import continues and the report names the file.
+    """
+
+
 def connection_refused(exc) -> bool:
     """A refused loopback connection carried no request: the outcome is known."""
     return isinstance(getattr(exc, 'reason', exc), ConnectionRefusedError)
+
+
+def timed_out(exc) -> bool:
+    """No answer within the deadline, whether raised bare or wrapped by urllib."""
+    return isinstance(getattr(exc, 'reason', exc), (socket.timeout, TimeoutError))
 
 
 _IO_CONTEXT = threading.local()
@@ -89,9 +103,9 @@ def local_get(port: int, path: str, *, method='GET', body: dict | None = None,
             pass
         raise APIError(f'HTTP {exc.code} : {snippet}', exc.code) from exc
     except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as exc:
-        raise observe_io_error(APIError(f'Connexion impossible : {exc}', not_sent=connection_refused(exc)), port) from exc
+        raise observe_io_error(APIError(f'Connection failed: {exc}', not_sent=connection_refused(exc)), port) from exc
     except (UnicodeDecodeError, ValueError) as exc:
-        raise APIError('Réponse non JSON : adresse ou port incorrect.') from exc
+        raise APIError('Non-JSON response: incorrect address or port.') from exc
 
 
 def unwrap_list(payload: Any, *keys: str) -> list[dict]:
@@ -102,7 +116,7 @@ def unwrap_list(payload: Any, *keys: str) -> list[dict]:
             value = payload.get(key)
             if isinstance(value, list):
                 return [x for x in value if isinstance(x, dict)]
-    raise APIError('Structure de liste inattendue dans la réponse de l’API.')
+    raise APIError('Unexpected list structure in the API response.')
 
 
 def item_id(row):
@@ -145,17 +159,31 @@ def is_one_to_one_space(row):
     return kind in ('one_to_one', 'one-to-one', 'direct_chat', 'direct', 'dm', 'private_chat')
 
 
-def clean_items(rows):
+# Source property -> the state it marks, for the hidden reading passes.
+HIDDEN_STATES = (('archived', 'archived'), ('is_deleted', 'bin'))
+
+# Anytype keeps every file as an object of its own, and no list endpoint ever
+# returns one: the orphan sweep has to ask for each of these types by name.
+FILE_OBJECT_TYPES = ('image', 'file', 'video', 'audio', 'pdf')
+
+
+def clean_items(rows, state=''):
+    """Normalize a list payload. `state` tags rows read from a hidden pass
+    ('archived' or 'bin'); without it the archived flags still filter, which
+    keeps every existing list endpoint behaving exactly as before."""
     result = []
     seen = set()
     for obj in rows:
         id_ = item_id(obj)
-        if not id_ or id_ in seen or obj.get('archived') or obj.get('is_deleted'):
+        if not id_ or id_ in seen:
+            continue
+        if not state and (obj.get('archived') or obj.get('is_deleted')):
             continue
         seen.add(id_)
         result.append({'id': id_, 'name': item_name(obj),
                        'type': type_key(obj),
                        'layout': obj.get('layout') or '',
+                       'state': state,
                        'raw': obj})
     return result
 
@@ -185,10 +213,10 @@ def paginated(port, path, key, *, method='GET', body=None, max_pages=500):
             return rows
         ids = tuple(item_id(x) for x in batch)
         if ids == last:
-            raise APIError('Pagination bloquée : page répétée par l’API.')
+            raise APIError('Pagination stalled: API returned the same page again.')
         last = ids
         offset += len(batch)
-    raise APIError('Trop de pages : chargement incomplet, opération interrompue.')
+    raise APIError('Too many pages: incomplete loading, operation stopped.')
 
 
 @dataclass
@@ -201,17 +229,17 @@ class Anytype:
             data = local_get(self.port, '/v2/spaces',
                              headers={'Authorization': f'Bearer {self.key}'} if self.key else None)
             unwrap_list(data, 'spaces')
-            return {'state': 'ok' if self.key else 'needs_auth', 'detail': 'API connectée, accès autorisé.' if self.key else 'Clé API requise.'}
+            return {'state': 'ok' if self.key else 'needs_auth', 'detail': 'API connectée, accès autorisé.' if self.key else 'API key required.'}
         except APIError as e:
             if e.status == 401:
                 return {'state': 'needs_auth', 'detail': 'Anytype est ouvert mais demande une autorisation.'}
             if e.status == 403:
-                return {'state': 'needs_auth', 'detail': 'Accès refusé : vérifiez les autorisations Anytype.'}
+                return {'state': 'needs_auth', 'detail': 'Access denied: check Anytype permissions.'}
             return {'state': 'error', 'detail': str(e)}
 
     def request(self, path, *, method='GET', body=None, timeout=12):
         if not self.key:
-            raise APIError('Associez d’abord Anytype pour obtenir une clé API.')
+            raise APIError('Pair Anytype first to obtain an API key.')
         return local_get(self.port, f'/v2{path}', method=method, body=body,
                          headers={'Authorization': f'Bearer {self.key}'}, timeout=timeout)
 
@@ -248,10 +276,41 @@ class Anytype:
         key = urllib.parse.quote(type_key, safe='')
         return self.request(f'/spaces/{sid}/types/{key}')
 
-    def objects(self, space_id):
+    def search(self, space_id, filters):
         sid = urllib.parse.quote(space_id, safe='')
-        rows = paginated(self.port, f'/v2/spaces/{sid}/objects', self.key)
-        return clean_items(rows)
+        return paginated(self.port, f'/v2/spaces/{sid}/search', self.key,
+                         method='POST', body={'filters': filters})
+
+    def hidden_objects(self, space_id):
+        """Archived objects and the bin, tagged with the state they came in.
+
+        Anytype keeps both out of every list endpoint: on a space with 985 live
+        objects and 3 archived, `GET /objects` and a search filtered on
+        `archived == false` both answer 985, and the archived ones surface only
+        through an explicit `archived == true` (or `is_deleted == true`) filter.
+        An Anytype build that rejects the filter is not an error: the pass is
+        skipped and the import keeps going.
+        """
+        rows = []
+        for prop, state in HIDDEN_STATES:
+            try:
+                batch = self.search(space_id, [{'property': prop,
+                                                'condition': 'equal', 'value': True}])
+            except APIError as exc:
+                if exc.status in (400, 404, 422):
+                    continue
+                raise
+            rows.extend(clean_items(batch, state))
+        return rows
+
+    def objects(self, space_id, include_hidden=False):
+        sid = urllib.parse.quote(space_id, safe='')
+        rows = clean_items(paginated(self.port, f'/v2/spaces/{sid}/objects', self.key))
+        if not include_hidden:
+            return rows
+        known = {row['id'] for row in rows}
+        return rows + [row for row in self.hidden_objects(space_id)
+                       if row['id'] not in known]
 
     def members(self, space_id, collection_id):
         sid = urllib.parse.quote(space_id, safe='')
@@ -263,6 +322,52 @@ class Anytype:
         sid = urllib.parse.quote(space_id, safe='')
         return paginated(self.port, f'/v2/spaces/{sid}/widgets', self.key)
 
+    def starred(self, space_id):
+        """Ids of the objects the user starred in Anytype.
+
+        Measured against a paired Anytype on 2026-12-31: the favourite is a
+        checkbox property named `starred` and it travels in no list payload,
+        so it takes a search pass of its own. A build that refuses the filter
+        is not an error: the pass is skipped and the import keeps going
+        without favourites.
+        """
+        try:
+            rows = self.search(space_id, [{'property': 'starred',
+                                           'condition': 'equal', 'value': True}])
+        except APIError as exc:
+            if exc.status in (400, 404, 422):
+                return []
+            raise
+        return [row['id'] for row in clean_items(rows)]
+
+    def file_objects(self, space_id):
+        """Every file object of the space, which no list payload announces.
+
+        Measured against a paired Anytype on 2026-12-31: a space whose
+        `GET /objects` answers 985 holds 2130 images, 929 files, 245 videos
+        and 1 audio, and not one of them travels in that payload. A file
+        therefore arrives at the destination only because a block, a
+        property, an icon or a cover names it; the rest are invisible.
+        A type this build does not declare is refused (400) instead of
+        answered empty, so a refusal skips that type and the pass goes on.
+        """
+        rows = []
+        seen = set()
+        for key in FILE_OBJECT_TYPES:
+            try:
+                batch = self.search(space_id, [{'property': 'type',
+                                                'condition': 'equal', 'value': key}])
+            except APIError as exc:
+                if exc.status in (400, 404, 422):
+                    continue
+                raise
+            for row in clean_items(batch):
+                if row['id'] in seen:
+                    continue
+                seen.add(row['id'])
+                rows.append({**row, 'type': row.get('type') or key})
+        return rows
+
     def templates(self, space_id):
         sid = urllib.parse.quote(space_id, safe='')
         return paginated(self.port, f'/v2/spaces/{sid}/templates?ids=full', self.key)
@@ -271,6 +376,80 @@ class Anytype:
         sid = urllib.parse.quote(space_id, safe='')
         oid = urllib.parse.quote(object_id, safe='')
         return self.request(f'/spaces/{sid}/objects/{oid}?ids=full')
+
+
+# Poignées que le client ne propose jamais derrière un bouton de création :
+# elles décrivent l'espace, pas son contenu.
+SYSTEM_TARGET_TYPES = {'template', 'dataview', 'objecttype', 'object_type', 'relation',
+                       'relationoption', 'space', 'spaceview', 'spaceindex', 'miniapp',
+                       'bin', 'chat', 'chatderived', 'participant', 'date', 'dashboard',
+                       'collection', 'type', 'file', 'image', 'video', 'audio', 'pdf'}
+
+# Les types que tout espace Anytwo porte avant qu'on y crée quoi que ce soit.
+# L'écran les propose toujours : un espace à créer n'a aucune liste à lire, et
+# un espace existant les a de toute façon. L'identifiant vaut le xKey, que le
+# miroir résout aussi bien que l'identifiant d'un type listé.
+BUILTIN_TARGET_TYPES = (('task', 'Task'), ('bookmark', 'Bookmark'), ('profile', 'Profile'),
+                        ('note', 'Note'))
+
+
+def with_builtin_types(rows):
+    """Les types du noyau, ajoutés à ceux que l'espace a listés lui-même.
+
+    Une ligne réelle gagne toujours : elle porte l'identifiant et le nom que
+    l'espace donne au type, y compris renommé. Les autres sont des poignées
+    connues, que la destination résout au moment de l'import — et si elle ne
+    les a pas, le rapport le dit et le type de la source est recréé.
+    """
+    known = {str(row.get('key') or '').casefold() for row in rows}
+    known.update(str(row.get('name') or '').casefold() for row in rows)
+    return list(rows) + [{'id': key, 'key': key, 'name': name, 'builtin': True}
+                         for key, name in BUILTIN_TARGET_TYPES
+                         if key not in known and name.casefold() not in known]
+
+
+# The Contacts mini app is not a type. Its root object is a hidden type row
+# named "Contacts" with no xKey, which is why it never reached the list. A
+# contact is a Profile filed under the app's "contact" collection, or under
+# one of its children ("person", "organization"), whose membership rolls up
+# to "contact". Those are the destinations offered here.
+CONTACT_COLLECTIONS = (('person', 1), ('organization', 2), ('contact', 0))
+
+
+def contact_destinations(port, space_id, types):
+    """Contacts app destinations for the type screen, or [] when absent.
+
+    Each row adopts the space's Profile type and files the objects into the
+    app's collection, so they show up in the Contacts directory. A space
+    without the app, or a collection list that cannot be read, gives [].
+    """
+    profile = next((row for row in types if str(row.get('key') or '').casefold() == 'profile'), None)
+    if not profile:
+        return []
+    sid = urllib.parse.quote(space_id, safe='')
+    try:
+        rows = unwrap_list(local_get(port, f'/v1/spaces/{sid}/collections', timeout=8), 'collections')
+    except (APIError, OSError, ValueError):
+        return []
+    found = {}
+    for row in rows:
+        xkey = str(row.get('xKey') or row.get('x_key') or '').casefold()
+        if xkey in dict(CONTACT_COLLECTIONS) and item_id(row):
+            found[xkey] = {'id': str(item_id(row)), 'name': item_name(row) or xkey}
+    if 'contact' not in found:
+        return []
+    directory = found['contact']['name']
+    result = []
+    for xkey, _order in sorted(CONTACT_COLLECTIONS, key=lambda pair: pair[1]):
+        if xkey not in found:
+            continue
+        collection = found[xkey]
+        label = directory if xkey == 'contact' else directory + ' · ' + collection['name']
+        result.append({'id': profile['id'], 'value': 'contacts:' + xkey, 'key': 'profile',
+                       'name': label, 'type_name': profile.get('name') or 'Profile',
+                       'app': 'contacts', 'collection_id': collection['id'],
+                       'collection_name': collection['name']})
+    return result
 
 
 @dataclass
@@ -285,6 +464,27 @@ class Anytwo:
                            and not any(x.get(k) is True for k in ('deleted','isDeleted','is_deleted','isRemoved','is_removed'))
                            and not item_name(x).strip().startswith('_')
                            and item_name(x).strip().casefold() != 'bao'])
+
+    def types(self, space_id):
+        """Les types que cet espace propose déjà, pour y faire atterrir un type source.
+
+        Ce sont les types que le client montre derrière son bouton de
+        création : ni les objets système, ni les types cachés. S'y ajoutent
+        les types du noyau — Task, Bookmark, Profile, Note — que tout espace
+        porte. La liste sert à l'écran de correspondance, où l'utilisateur dit
+        si sa « Tarefa » devient la Task d'Anytwo ou un type neuf.
+        """
+        sid = urllib.parse.quote(space_id, safe='')
+        rows = unwrap_list(local_get(self.port, f'/v1/spaces/{sid}/types', timeout=8), 'types')
+        result = []
+        for x in rows:
+            identifier = str(item_id(x) or '')
+            xkey = str(x.get('xKey') or x.get('x_key') or x.get('key') or '')
+            if not identifier or x.get('hidden') or xkey.lower() in SYSTEM_TARGET_TYPES:
+                continue
+            result.append({'id': identifier, 'key': xkey, 'name': item_name(x) or xkey})
+        rows = sort_named(with_builtin_types(result))
+        return rows + contact_destinations(self.port, space_id, rows)
 
     def collections(self, space_id):
         sid = urllib.parse.quote(space_id, safe='')
@@ -306,9 +506,9 @@ def probe_anytwo(port: int) -> dict:
             if exc.status not in (404, 405):
                 raise
         if health is not None and (not isinstance(health, dict) or 'status' not in health):
-            raise APIError('Réponse /v1/health inattendue (ce port ne semble pas être Anytwo).')
+            raise APIError('Unexpected /v1/health response (this port does not appear to be Anytwo).')
         spaces = Anytwo(port).spaces()
-        return {'state': 'ok', 'detail': f'API connectée sur le port {port} · {len(spaces)} espace(s) visible(s).',
+        return {'state': 'ok', 'detail': f'API connected on port {port} · {len(spaces)} visible space(s).',
                 'port': port}
     except APIError as exc:
         return {'state': 'error', 'detail': f'Port {port} : {exc}'}
@@ -384,6 +584,12 @@ def discover_anytwo_port(preferred: int | None = None) -> int | None:
 
 # --- Write operations used by the opt-in importer (never called by checks). ---
 
+# A file served from the local device answers in well under a second. A
+# transfer still silent after this many seconds is waiting for bytes that
+# Anytype never downloaded: two 20-minute runs died there in December 2026.
+FILE_DOWNLOAD_TIMEOUT = 15
+
+
 def local_binary(port, path, *, method='GET', data=None, content_type=None,
                  headers=None, max_bytes=100 * 1024 * 1024, timeout=45):
     """Bounded binary transfer, loopback only, and no environment proxies."""
@@ -398,15 +604,20 @@ def local_binary(port, path, *, method='GET', data=None, content_type=None,
         with opener.open(req, timeout=timeout) as resp:
             length = resp.headers.get('Content-Length')
             if length and int(length) > max_bytes:
-                raise APIError(f'Fichier supérieur à {max_bytes//1024//1024} Mo (limite de sécurité).')
+                raise APIError(f'File exceeds {max_bytes//1024//1024} MB (safety limit).')
             content = resp.read(max_bytes + 1)
             if len(content) > max_bytes:
-                raise APIError(f'Fichier supérieur à {max_bytes//1024//1024} Mo (limite de sécurité).')
+                raise APIError(f'File exceeds {max_bytes//1024//1024} MB (safety limit).')
             return content, resp.headers.get('Content-Type', 'application/octet-stream')
     except urllib.error.HTTPError as exc:
-        raise APIError(f'HTTP {exc.code} pour le fichier : {exc.read(200).decode("utf8", "replace")}', exc.code) from exc
+        raise APIError(f'HTTP {exc.code} for file: {exc.read(200).decode("utf8", "replace")}', exc.code) from exc
     except (urllib.error.URLError, socket.timeout, TimeoutError, OSError) as exc:
-        raise observe_io_error(APIError(f'Transfert de fichier impossible : {exc}', not_sent=connection_refused(exc)), port) from exc
+        if timed_out(exc):
+            # A loopback transfer does not time out because the network is
+            # slow: the payload is simply not on this device.
+            raise observe_io_error(FileUnavailable(
+                f'File not available locally: no answer in {timeout} s'), port) from exc
+        raise observe_io_error(APIError(f'File upload failed: {exc}', not_sent=connection_refused(exc)), port) from exc
 
 
 def anytype_property_definitions(api: Anytype, space_id: str) -> dict:
@@ -428,15 +639,33 @@ def anytype_property_definitions(api: Anytype, space_id: str) -> dict:
     return mapping
 
 
-def anytype_download(api: Anytype, space_id: str, file_id: str):
+def anytype_download(api: Anytype, space_id: str, file_id: str, *, timeout=FILE_DOWNLOAD_TIMEOUT):
     sid = urllib.parse.quote(space_id, safe='')
     fid = urllib.parse.quote(file_id, safe='')
     return local_binary(api.port, f'/v2/spaces/{sid}/files/{fid}/content',
-                        headers={'Authorization': f'Bearer {api.key}'})
+                        headers={'Authorization': f'Bearer {api.key}'}, timeout=timeout)
 
 
 def _segment(value):
     return urllib.parse.quote(str(value), safe='')
+
+
+OWNER_PREFIX = 'type:'
+
+
+def owner_path(owner):
+    """Collection ou type : un propriétaire de propriétés, deux routes.
+
+    Un identifiant de collection voyage nu, comme depuis toujours. Un
+    propriétaire de type est préfixé « type: » par l'appelant, et c'est ce
+    préfixe — jamais une heuristique sur la forme de l'identifiant — qui
+    choisit la route. Les deux familles exposent les mêmes routes de
+    propriétés côté Anytwo.
+    """
+    text = str(owner)
+    if text.startswith(OWNER_PREFIX):
+        return 'types', _segment(text[len(OWNER_PREFIX):])
+    return 'collections', _segment(text)
 
 
 def target_write(api: Anytwo, path, body, *, method='POST', timeout=25):
@@ -446,41 +675,52 @@ def target_write(api: Anytwo, path, body, *, method='POST', timeout=25):
 def create_space(api: Anytwo, name):
     answer = target_write(api, '/spaces', {'name': name})
     sid = answer.get('id') or answer.get('spaceId')
-    if not sid: raise APIError('Création de l’espace : ID absent de la réponse.')
+    if not sid: raise APIError('Space creation: ID missing from the response.')
     return str(sid)
 
 
 def create_collection(api: Anytwo, sid, name, xkey):
     answer = target_write(api, f'/spaces/{_segment(sid)}/collections', {'name': name, 'xKey': xkey})
     cid = answer.get('collectionId')
-    if not cid: raise APIError('Création de la collection : ID absent de la réponse.')
+    if not cid: raise APIError('Collection creation: ID missing from the response.')
     return str(cid)
 
 
-def create_object(api: Anytwo, sid, name, collections, emoji=None, icon_warnings=None):
+def create_object(api: Anytwo, sid, name, collections, emoji=None, icon_warnings=None,
+                  type_key='page'):
     # The exact object-emoji field is client-version dependent. We only attempt
     # the intrinsic value (never put an icon in the content) and retry safely
     # when the engine rejects this optional field.
-    base = {'type': 'page', 'collections': list(dict.fromkeys(collections)),
+    base = {'type': str(type_key or 'page'), 'collections': list(dict.fromkeys(collections)),
             'initialProperties': {'any': {'name': name}}}
+
+    def send(body):
+        answer = target_write(api, f'/spaces/{_segment(sid)}/objects', body)
+        oid = answer.get('objectId')
+        if not oid:
+            raise APIError('Object creation: ID missing from the response.')
+        return str(oid)
+
     if emoji:
         candidate = json.loads(json.dumps(base))
         candidate['initialProperties']['any']['icon'] = emoji
         try:
-            answer = target_write(api, f'/spaces/{_segment(sid)}/objects', candidate)
-            oid = answer.get('objectId')
-            if not oid:
-                raise APIError('Création de l’objet : ID absent de la réponse.')
-            return str(oid)
+            return send(candidate)
         except APIError as exc:
-            if exc.status not in (400, 422):
+            if exc.status not in (400, 404, 422):
                 raise
             if icon_warnings is not None:
-                icon_warnings.append('Icône emoji non reconnue par l’API Anytwo ; non ajoutée au contenu')
-    answer = target_write(api, f'/spaces/{_segment(sid)}/objects', base)
-    oid = answer.get('objectId')
-    if not oid: raise APIError('Création de l’objet : ID absent de la réponse.')
-    return str(oid)
+                icon_warnings.append('Emoji icon not recognized by the Anytwo API; not added to the content')
+    try:
+        return send(base)
+    except APIError as exc:
+        # A destination that does not know the mirrored type must not cost the
+        # object itself: it is created as a page and the report says so.
+        if base['type'] == 'page' or exc.status not in (400, 404, 422):
+            raise
+        if icon_warnings is not None:
+            icon_warnings.append('Type « ' + base['type'] + ' » refusé par Anytwo : objet créé en page')
+        return send({**base, 'type': 'page'})
 
 
 def add_membership(api: Anytwo, sid, oid, cid):
@@ -488,7 +728,8 @@ def add_membership(api: Anytwo, sid, oid, cid):
 
 
 def list_columns(api: Anytwo, sid, cid):
-    return unwrap_list(local_get(api.port, f'/v1/spaces/{_segment(sid)}/collections/{_segment(cid)}/properties', timeout=12), 'properties')
+    kind, owner = owner_path(cid)
+    return unwrap_list(local_get(api.port, f'/v1/spaces/{_segment(sid)}/{kind}/{owner}/properties', timeout=12), 'properties')
 
 
 def add_column(api: Anytwo, sid, cid, name, xkey, kind, fmt=None):
@@ -497,20 +738,23 @@ def add_column(api: Anytwo, sid, cid, name, xkey, kind, fmt=None):
         payload['xFormat'] = fmt
         source_settings=json.loads((fmt.get('any2any') or {}).get('sourceSettings') or '{}')
         if source_settings.get('description'):payload['description']=source_settings['description']
-    data = target_write(api, f'/spaces/{_segment(sid)}/collections/{_segment(cid)}/properties', payload)
+    kind, owner = owner_path(cid)
+    data = target_write(api, f'/spaces/{_segment(sid)}/{kind}/{owner}/properties', payload)
     pid = data.get('propId')
-    if not pid: raise APIError('Création de la propriété : ID absent de la réponse.')
+    if not pid: raise APIError('Property creation: ID missing from the response.')
     return str(pid)
 
 
 def set_column_value(api: Anytwo, sid, oid, cid, prop_id, value):
-    target_write(api, f'/spaces/{_segment(sid)}/properties/{_segment(oid)}/set/{_segment(cid)}',
+    _, owner = owner_path(cid)
+    target_write(api, f'/spaces/{_segment(sid)}/properties/{_segment(oid)}/set/{owner}',
                  {'patch': {prop_id: value}})
 
 
 def delete_column(api: Anytwo, sid, cid, prop_id):
     """Remove a column created by the importer (never a user-owned column)."""
-    return target_write(api, f'/spaces/{_segment(sid)}/collections/{_segment(cid)}/properties/{_segment(prop_id)}',
+    kind, owner = owner_path(cid)
+    return target_write(api, f'/spaces/{_segment(sid)}/{kind}/{owner}/properties/{_segment(prop_id)}',
                         None, method='DELETE')
 
 
@@ -532,9 +776,9 @@ def attach_file(api: Anytwo, sid, oid, name, content, mime):
     try:
         reply = json.loads(data.decode('utf8'))
     except (UnicodeError, ValueError) as exc:
-        raise APIError('Réponse d’attachement de fichier non JSON.') from exc
+        raise APIError('File attachment response is not JSON.') from exc
     fid = reply.get('id') or reply.get('fileId')
-    if not fid: raise APIError('Fichier transféré mais identifiant Anytwo absent.')
+    if not fid: raise APIError('File uploaded but Anytwo identifier missing.')
     return str(fid)
 
 
@@ -559,5 +803,5 @@ def create_editor_block(api: Anytwo, sid: str, oid: str, kind: str, text: str,
     result = target_write(api, f'/spaces/{_segment(sid)}/objects/{_segment(oid)}/editor/editor_blocks/blocks', body)
     ids = result.get('recordIds') or []
     if not ids:
-        raise APIError('Création du bloc : aucun identifiant retourné.')
+        raise APIError('Block creation: no identifier returned.')
     return str(ids[0])
