@@ -3,7 +3,7 @@
 ## 0.12.0 — 2027-01-01 — Anytype only, English only, type mapping
 
 - **Anytype only.** Anytype is the only source, and the app no longer asks for one at startup. The Data Source, Import Mode and Additional Options sections are gone from the page; import is always Simple, with every fidelity option on except native bookmarks.
-- **English only.** The interface, messages, reports and file names are English; the language selector is removed.
+- **English interface.** Screens, file names and docs are English and the language selector is removed. Some log and report lines from the import engine are still in French and will be translated in the next release.
 - **Type mapping.** Every Anytype type gets its own row: create it with its name or another name, use an existing Anytwo type (built-in types such as Task, Bookmark, Page and Profile, and the Contacts app collections), or import as pages. Types sharing a layout stay separate.
 - **Collection per type**, optional, named after the destination type.
 - **Templates before objects.** Anytype templates are reproduced; a type without one gets a blank template named after the destination type. Objects follow their type's template; extra properties land on the object only.
