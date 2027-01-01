@@ -124,11 +124,11 @@ def xkey_slug(value, suffix='') -> str:
 
 
 def glyph_for(key, name='', layout='') -> str:
-    """Un glyphe Lucide qui dit ce que le type EST, jamais une couleur."""
+    """A Lucide glyph that says what the type IS, never a colour."""
     for candidate in (normalize_word(key), normalize_word(name)):
         if candidate and candidate in KEY_GLYPHS:
             return KEY_GLYPHS[candidate]
-    for token in re.split(r'[^0-9a-zA-ZÀ-ɏ]+', str(name or '')):
+    for token in re.split(r'[^0-9a-zA-Z\u00c0-\u024f]+', str(name or '')):
         word = normalize_word(token)
         if word and word in KEY_GLYPHS:
             return KEY_GLYPHS[word]
@@ -140,7 +140,7 @@ def mirrored(key, layout='') -> bool:
 
 
 class TypeMirror:
-    """Les types de destination, créés une fois et réutilisés ensuite."""
+    """The destination types, created once and reused afterwards."""
 
     def __init__(self, api, sid, *, create_once=None, warn=None, enabled=True):
         self.api = api
@@ -156,7 +156,7 @@ class TypeMirror:
 
     # --- disponibilité ---------------------------------------------------
     def state(self) -> str:
-        """'ok', 'absent' (build sans types) ou 'off' (option décochée)."""
+        """'ok', 'absent' (a build without types) or 'off' (option unchecked)."""
         if not self.enabled:
             return 'off'
         if self._state:
@@ -245,7 +245,7 @@ class TypeMirror:
         raise last if last else APIError('Création du type impossible.')
 
     def ensure(self, key, name='', *, layout='', emoji=''):
-        """Le type de destination pour une clé de type source, ou None."""
+        """The destination type for a source type key, or None."""
         key = str(key or '')
         if key in self.rows:
             return self.rows[key]

@@ -3,6 +3,7 @@
 Each case here reproduces something a full space migration got wrong in
 December 2026 and had to be repaired by hand in the destination space.
 """
+import ast
 from pathlib import Path
 import socket
 from types import SimpleNamespace
@@ -778,3 +779,66 @@ class NativeBookmarkTests(unittest.TestCase):
         with patch('migration.target_write') as setup:
             self.assertIsNone(engine.bookmark_type())
         setup.assert_not_called()
+
+
+class FidelityTranslationTests(unittest.TestCase):
+    """Every diagnostic of these fixes must answer in English and German.
+
+    `test_translation_coverage` walks the French strings of `app/*.py` and
+    demands a catalogue entry for each: a fix that ships a new diagnostic
+    without its two translations breaks the whole suite, not only itself.
+    """
+
+    def setUp(self):
+        self.root = Path(__file__).resolve().parents[2]
+        self.catalog = (self.root / 'app/static/i18n.js').read_text(encoding='utf-8')
+
+    def test_the_plain_diagnostics_are_in_the_catalogue(self):
+        for line in ('Colonnes portées par le type indisponibles : les propriétés restent sur la collection',
+                      'Création du type : identifiant absent de la réponse.',
+                      'Création du type impossible.',
+                      'Le contrat local n’annonce pas la création de types',
+                      'Le template par défaut du type n’a pas pu être confirmé.',
+                      'Miroir de types désactivé : les objets naissent en page.',
+                      'Template par défaut du type non appliqué : template non importé complètement',
+                      'Type Favori indisponible : favoris importés en page',
+                      'Fichiers de la source sans objet importé',
+                      'Fichiers sans objet laissés dans la source (option désactivée).',
+                      'FIDÉLITÉ : les fichiers que la source ne rattache à aucun objet seront importés et rassemblés sur une page de l’espace cible.',
+                      'FIDÉLITÉ : fichiers sans objet laissés dans la source (option désactivée).',
+                      'FIDÉLITÉ : les bookmarks de la source deviendront des favoris natifs, avec leur URL et leur favicon, au lieu de pages portant un lien.',
+                      'FIDÉLITÉ : bookmarks importés en page avec un lien titré (option désactivée).'):
+            self.assertIn('"%s": [' % line, self.catalog)
+
+    def test_the_diagnostics_carrying_a_value_keep_their_placeholder(self):
+        for line in ('Fichier non disponible localement : aucune réponse en {} s',
+                      'Fichier sans objet non récupéré : {}',
+                      'Fichiers sans objet : {}/{}…',
+                      'Fichiers sans objet : {} importé(s), {} indisponible(s).',
+                      'Fichiers sans objet non listés : {}',
+                      'Page des fichiers sans objet non créée : {}',
+                      'Liste des fichiers sans objet : {}',
+                      'Module Favoris non installé dans l’espace cible : {}',
+                      'URL du favori non écrite : {}',
+                      'Types de l’espace cible non lus : {}',
+                      'Type « {} » non créé dans Anytwo : {}',
+                      'Type « {} » refusé par Anytwo : objet créé en page',
+                      'Types Anytwo : {} créé(s), {} réutilisé(s).',
+                      'Template par défaut du type « {} » non appliqué : {}',
+                      'Templates concurrents pour le type « {} » : aucun défaut appliqué au type',
+                      'Template vierge non créé : {}',
+                      'Propriétés du template non complétées : {}'):
+            self.assertIn('"%s": [' % line, self.catalog)
+
+    def test_a_one_line_docstring_of_these_modules_is_written_in_english(self):
+        # A French one-line docstring is collected as a message by the coverage
+        # test: the modules of the type mirror answer in English instead.
+        for name in ('target_types.py', 'target_contract.py'):
+            tree = ast.parse((self.root / 'app' / name).read_text(encoding='utf-8'))
+            for node in ast.walk(tree):
+                if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef)):
+                    continue
+                text = ast.get_docstring(node, clean=False) or ''
+                if '\n' in text:
+                    continue
+                self.assertFalse(set(text) & set('éèêëàâîïôùûçœÉÀ'), name + ': ' + text)

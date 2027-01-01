@@ -31,7 +31,7 @@ def mirrored_type(engine, key, name=''):
 
 
 def mirrored_handle(engine, key):
-    """Poignée du type de destination, vide si aucun type n'a été créé."""
+    """Handle of the destination type, empty when no type was created."""
     resolve = getattr(engine, 'mirror_handle', None)
     value = resolve(key) if callable(resolve) else ''
     return value if isinstance(value, str) else ''

@@ -34,7 +34,7 @@ _CACHE: dict = {}
 
 
 def route_shape(path) -> str:
-    """`/v1/spaces/{spaceId}/types` et `/spaces/{sid}/types` ont la même forme."""
+    """`/v1/spaces/{spaceId}/types` and `/spaces/{sid}/types` share one shape."""
     text = re.sub(r'\{[^{}]*\}', '{}', str(path or '')).rstrip('/')
     for prefix in ('/api/v1', '/v1'):
         if text.startswith(prefix):
@@ -44,7 +44,7 @@ def route_shape(path) -> str:
 
 
 def contract(api, *, refresh=False) -> dict:
-    """Routes annoncées par la destination, par forme de gabarit."""
+    """Routes the destination announces, by template shape."""
     port = int(getattr(api, 'port', 0) or 0)
     if not refresh and port in _CACHE:
         return _CACHE[port]
@@ -72,7 +72,7 @@ def contract(api, *, refresh=False) -> dict:
 
 
 def supports(api, capability):
-    """True / False / None (contrat indisponible) pour une capacité nommée."""
+    """True / False / None (contract unavailable) for a named capability."""
     method, shape = CAPABILITIES[capability]
     data = contract(api)
     if not data['available']:
@@ -81,7 +81,7 @@ def supports(api, capability):
 
 
 def reset(api=None):
-    """Vider le cache : un test ou un changement de port n'hérite de rien."""
+    """Clear the cache: a test or a port change inherits nothing."""
     if api is None:
         _CACHE.clear()
     else:

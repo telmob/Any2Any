@@ -65,7 +65,7 @@ def set_default_template(api, sid, cid, template_id, *, preserve_existing=False)
 
 
 def set_type_default_template(api, sid, type_handle, template_id):
-    """Le template par défaut d'un type suit la forme de celui d'une collection."""
+    """The default template of a type follows the shape of a collection's."""
     path = f'/spaces/{_segment(sid)}/types/{_segment(type_handle)}'
     target_write(api, path, {'meta': {'defaultTemplate': template_id}}, method='PATCH')
     saved = local_get(api.port, '/v1' + path)

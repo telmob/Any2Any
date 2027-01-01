@@ -2844,6 +2844,44 @@
   Object.assign(messages,{"Voir le détail :":["View details:","Details anzeigen:"]});
   Object.assign(messages,{"Créer les chats de l’espace source dans Anytwo. Les titres, icônes et historique ne peuvent être importés et un seul chat est possible par espace.": ["Create source-space chats in Anytwo. Titles, icons and history cannot be imported, and only one chat is possible per space.", "Chats des Quellbereichs in Anytwo erstellen. Titel, Symbole und Verlauf können nicht importiert werden; pro Bereich ist nur ein Chat möglich."], "Imports précédents": ["Previous imports", "Frühere Importe"], "Données temporaires de lecture Notion pour cette session. Leur suppression ne supprime pas les documents importés.": ["Temporary Notion read data for this session. Deleting it does not delete imported documents.", "Temporäre Notion-Lesedaten dieser Sitzung. Das Löschen entfernt keine importierten Dokumente."], "Les données enregistrées permettent de reprendre les imports et d’éviter les doublons. Leur suppression ne supprime pas les documents importés.": ["Saved data lets you resume imports and avoid duplicates. Deleting it does not delete imported documents.", "Gespeicherte Daten ermöglichen die Fortsetzung und vermeiden Duplikate. Das Löschen entfernt keine importierten Dokumente."], "Supprimer toutes les données d’import": ["Delete all import data", "Alle Importdaten löschen"], "Supprimer les données d’import concernées": ["Delete matching import data", "Betroffene Importdaten löschen"], "Supprimer ces données locales d’import ? Les documents dans Anytwo seront conservés.": ["Delete this local import data? Anytwo documents will be kept.", "Diese lokalen Importdaten löschen? Anytwo-Dokumente bleiben erhalten."]});
   Object.assign(messages,{"L’icône de l’espace cible n’a pas pu être confirmée.":["The destination space icon could not be verified.","Das Symbol des Zielbereichs konnte nicht bestätigt werden."]});
+  // Fidelity diagnostics of the type mirror, the blank templates, the files
+  // without an object and the native bookmarks — FR source, EN and DE.
+  Object.assign(messages, {
+    "Colonnes portées par le type indisponibles : les propriétés restent sur la collection": ["Columns carried by the type unavailable: the properties stay on the collection", "Vom Typ getragene Spalten nicht verfügbar: Die Eigenschaften bleiben an der Sammlung"],
+    "Création du type : identifiant absent de la réponse.": ["Type creation: ID missing from the response.", "Typerstellung: ID fehlt in der Antwort."],
+    "Création du type impossible.": ["Type creation failed.", "Typ konnte nicht erstellt werden."],
+    "Le contrat local n’annonce pas la création de types": ["The local contract does not announce type creation", "Der lokale Vertrag kündigt keine Typerstellung an"],
+    "Le template par défaut du type n’a pas pu être confirmé.": ["The default template of the type could not be confirmed.", "Die Standardvorlage des Typs konnte nicht bestätigt werden."],
+    "Miroir de types désactivé : les objets naissent en page.": ["Type mirror disabled: objects are born as pages.", "Typspiegel deaktiviert: Objekte entstehen als Seiten."],
+    "Template par défaut du type non appliqué : template non importé complètement": ["Default template of the type not applied: template not fully imported", "Standardvorlage des Typs nicht angewendet: Vorlage nicht vollständig importiert"],
+    "Type Favori indisponible : favoris importés en page": ["Bookmark type unavailable: bookmarks imported as pages", "Lesezeichen-Typ nicht verfügbar: Lesezeichen als Seiten importiert"],
+    "Fichiers de la source sans objet importé": ["Source files without an imported object", "Quelldateien ohne importiertes Objekt"],
+    "Fichiers sans objet laissés dans la source (option désactivée).": ["Files without an object left in the source (option disabled).", "Dateien ohne Objekt bleiben in der Quelle (Option deaktiviert)."],
+    "FIDÉLITÉ : les fichiers que la source ne rattache à aucun objet seront importés et rassemblés sur une page de l’espace cible.": ["FIDELITY: the files the source attaches to no object will be imported and gathered on one page of the destination space.", "TREUE: Die Dateien, die die Quelle keinem Objekt zuordnet, werden importiert und auf einer Seite des Zielbereichs gesammelt."],
+    "FIDÉLITÉ : fichiers sans objet laissés dans la source (option désactivée).": ["FIDELITY: files without an object left in the source (option disabled).", "TREUE: Dateien ohne Objekt bleiben in der Quelle (Option deaktiviert)."],
+    "FIDÉLITÉ : les bookmarks de la source deviendront des favoris natifs, avec leur URL et leur favicon, au lieu de pages portant un lien.": ["FIDELITY: the bookmarks of the source will become native bookmarks, with their URL and their favicon, instead of pages carrying a link.", "TREUE: Die Lesezeichen der Quelle werden zu nativen Lesezeichen mit ihrer URL und ihrem Favicon statt zu Seiten mit einem Link."],
+    "FIDÉLITÉ : bookmarks importés en page avec un lien titré (option désactivée).": ["FIDELITY: bookmarks imported as pages with a titled link (option disabled).", "TREUE: Lesezeichen werden als Seiten mit einem betitelten Link importiert (Option deaktiviert)."]
+  });
+  // The same diagnostics when they carry a runtime value.
+  Object.assign(templates, {
+    "Fichier non disponible localement : aucune réponse en {} s": ["File not available locally: no answer in {} s", "Datei lokal nicht verfügbar: keine Antwort in {} s"],
+    "Fichier sans objet non récupéré : {}": ["File without an object not fetched: {}", "Datei ohne Objekt nicht abgerufen: {}"],
+    "Fichiers sans objet : {}/{}…": ["Files without an object: {}/{}…", "Dateien ohne Objekt: {}/{}…"],
+    "Fichiers sans objet : {} importé(s), {} indisponible(s).": ["Files without an object: {} imported, {} unavailable.", "Dateien ohne Objekt: {} importiert, {} nicht verfügbar."],
+    "Fichiers sans objet non listés : {}": ["Files without an object not listed: {}", "Dateien ohne Objekt nicht aufgelistet: {}"],
+    "Page des fichiers sans objet non créée : {}": ["Page of the files without an object not created: {}", "Seite der Dateien ohne Objekt nicht erstellt: {}"],
+    "Liste des fichiers sans objet : {}": ["List of the files without an object: {}", "Liste der Dateien ohne Objekt: {}"],
+    "Module Favoris non installé dans l’espace cible : {}": ["Bookmarks module not installed in the destination space: {}", "Lesezeichen-Modul im Zielbereich nicht installiert: {}"],
+    "URL du favori non écrite : {}": ["URL of the bookmark not written: {}", "URL des Lesezeichens nicht geschrieben: {}"],
+    "Types de l’espace cible non lus : {}": ["Types of the destination space not read: {}", "Typen des Zielbereichs nicht gelesen: {}"],
+    "Type « {} » non créé dans Anytwo : {}": ["Type “{}” not created in Anytwo: {}", "Typ „{}“ in Anytwo nicht erstellt: {}"],
+    "Type « {} » refusé par Anytwo : objet créé en page": ["Type “{}” refused by Anytwo: object created as a page", "Typ „{}“ von Anytwo abgelehnt: Objekt als Seite erstellt"],
+    "Types Anytwo : {} créé(s), {} réutilisé(s).": ["Anytwo types: {} created, {} reused.", "Anytwo-Typen: {} erstellt, {} wiederverwendet."],
+    "Template par défaut du type « {} » non appliqué : {}": ["Default template of type “{}” not applied: {}", "Standardvorlage des Typs „{}“ nicht angewendet: {}"],
+    "Templates concurrents pour le type « {} » : aucun défaut appliqué au type": ["Competing templates for type “{}”: no default applied to the type", "Konkurrierende Vorlagen für den Typ „{}“: kein Standard auf den Typ angewendet"],
+    "Template vierge non créé : {}": ["Blank template not created: {}", "Leere Vorlage nicht erstellt: {}"],
+    "Propriétés du template non complétées : {}": ["Properties of the template not completed: {}", "Eigenschaften der Vorlage nicht vervollständigt: {}"]
+  });
   const templateRules=Object.entries(templates).map(([fr,pair])=>({
     rx:new RegExp('^'+fr.split('{}').map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('([\\s\\S]*?)')+'$'),
     en:pair[0],de:pair[1]}));

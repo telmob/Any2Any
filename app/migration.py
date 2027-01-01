@@ -1438,7 +1438,7 @@ class Engine(ResumeSupport):
         return state
 
     def mirror_type(self, key, name='', *, bookmark=False):
-        """xKey du type de destination d'un objet source, sinon « page »."""
+        """xKey of the destination type for a source object, else "page"."""
         key=str(key or 'page')
         if bookmark or self.mirror_state()!='ok':
             return 'page'
@@ -1452,7 +1452,7 @@ class Engine(ResumeSupport):
         return str((row or {}).get('xkey') or '') or 'page'
 
     def bookmark_type(self):
-        """Le type Favori natif de la destination, installé à la demande.
+        """The native bookmark type of the destination, installed on demand.
 
         A source bookmark IS a bookmark: the destination draws its card from
         the URL and the favicon, which a page never does. The type belongs
@@ -1488,7 +1488,7 @@ class Engine(ResumeSupport):
         return self._bookmark_type
 
     def mirror_handle(self, key):
-        """Poignée du type de destination, pour son template par défaut."""
+        """Handle of the destination type, for its default template."""
         row=(self.types.rows.get(str(key or '')) if self.types else None) or {}
         return str(row.get('xkey') or row.get('id') or '')
 
