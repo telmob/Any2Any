@@ -1,2 +1,2 @@
 """Application version shared by the server, clients and release builder."""
-VERSION = "0.11.2"
+VERSION = "0.12.0"

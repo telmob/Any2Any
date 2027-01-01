@@ -68,7 +68,7 @@
 .report-item small{padding-left:19px;display:block;margin:5px 0;word-break:break-all;opacity:.75;}
 .report-issue{color:#a66b00;}.report-error{color:#c0392b;}
 
-/* v0.7 — rafraîchissement sans effacer les choix de migration */
+/* v0.7 — refresh without clearing migration choices */
 .source-label-line {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px;flex-wrap:wrap;}
 .source-label-line .field-label {margin-bottom:0;}
 .refresh-data {white-space:nowrap;padding:6px 9px;font-size:11px;}

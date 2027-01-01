@@ -1,8 +1,6 @@
 # Anytype to Anytwo import
 
-**[Français](NOTES-TECHNIQUES.fr.md) · [English](TECHNICAL-NOTES.md)**
-
-Any2Any reads the local Anytype v2 API and writes into Anytwo through the shared destination engine. The common application offers Anytype or Notion at startup. The [Notion guide](NOTION-IMPORT.en.md) describes the other source.
+Any2Any reads the local Anytype v2 API and writes into Anytwo through the shared destination engine. Anytype is the only source.
 
 ## Connection and launch
 
@@ -61,8 +59,6 @@ Successful document reads before a stop are retained to resume the same selectio
 Before rewriting a known page, the importer compares its content and properties with the recorded state. Detected manual changes prevent that rewrite and appear in the report. Modified collection views are also preserved. This does not automatically merge concurrent edits.
 
 The creation API has no documented idempotency key. If a creation response is lost, the importer retains an uncertain intent and refuses to blindly create another copy. This case requires destination verification. Imports predating this journal are not associated automatically, and deleting the journal loses the identities.
-
-The journal contains source and destination content snapshots, but no connection tokens. It remains private and outside distributed archives. Back up the profile while the application is closed to include any SQLite sidecar files. Notion resumption remains separate and is not extended by this change.
 
 Creations with uncertain outcomes are listed in `resume.uncertain` and the displayed report, including unresolved space creations. For pages and view hosts, a complete lookup can find a recent empty creation matching the original request. One unchanged match is recorded and the import continues. No result authorizes one immediate retry per creation call, without an extra waiting period. Failed or incomplete lookups and modified or multiple candidates remain unresolved. Spaces, collections, properties and files do not receive this new automatic recovery. An Anytwo connection refusal stops the batch and leaves no uncertain intent for a request that was not sent; a timeout remains uncertain.
 

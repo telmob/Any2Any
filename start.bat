@@ -24,7 +24,7 @@ exit /b
 
 rem Console messages stay accent-free: a .bat is read in the active code page.
 :nopython
-echo Python 3.10 ou plus recent est requis : https://www.python.org/downloads/windows/
+echo Python 3.10 or newer is required: https://www.python.org/downloads/windows/
 echo Python 3.10 or newer is required: https://www.python.org/downloads/windows/
 echo.
 echo Cochez "Add python.exe to PATH" pendant l'installation.
@@ -33,7 +33,7 @@ pause
 exit /b 1
 
 :oldpython
-echo Le Python trouve est trop ancien : Any2Any demande la version 3.10 ou plus recente.
+echo The Python found is too old: Any2Any requires version 3.10 or newer.
 echo The Python found is too old: Any2Any needs version 3.10 or newer.
 %PY% -V
 pause

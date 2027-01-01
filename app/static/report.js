@@ -1,8 +1,8 @@
 (function(global){
  'use strict';
- const t=s=>s;
+ const t=s=>global.Any2AnyI18n?.t(s)||s;
  function el(tag,text,parent){const n=document.createElement(tag);if(text)n.textContent=t(text);if(parent)parent.append(n);return n;}
- const types={collection:['🗂','Collection'],bookmark:['🔖','Bookmark'],page:['📄','Page'],template:['📋','Template'],file:['📎','Fichier'],chat:['💬','Chat']};
+ const types={collection:['🗂','Collection'],bookmark:['🔖','Bookmark'],page:['📄','Page'],template:['📋','Template'],file:['📎','File'],chat:['💬','Chat']};
  function path(reason,name,kind="Page"){
   const rules=[[/^Sélectionné via l’espace « (.*) »$/,'Space'],[/^Sélectionné via la collection « (.*) »$/,'Collection'],[/^Sélectionné via le type « (.*) »$/,'Type'],[/^Document de la vue intégrée de « (.*) »$/,'View in page'],[/^Lié à « (.*) »$/,'Page linked from'],[/^Template du type source « (.*) »$/,'Type template']];
   for(const [rx,label] of rules){const match=reason.match(rx);if(match)return t(label)+' « '+match[1]+' » > '+t(kind)+' « '+name+' »';}
@@ -19,7 +19,7 @@
  }
  function render(root,report){
   root.replaceChildren();const rows=items(report),totals=report.totals||{},reused=rows.filter(row=>row.reused).length;
-  const head=el('header','',root);head.className='report-fixed-heading';el('h3',`Bilan : ${rows.length} objet(s)`,head);
+  const head=el('header','',root);head.className='report-fixed-heading';el('h3',`Summary: ${rows.length} object(s)`,head);
   const body=el('div','',root);body.className='report-scroll-body';
 
   const metrics=el('p','',body);metrics.textContent=[t('OK')+' : '+rows.filter(row=>!row.reused&&!row.errors.length&&!row.issues.length&&row.status==='imported').length,t('Previously imported')+' : '+reused,t('Partially imported')+' : '+rows.filter(row=>!row.reused&&!row.errors.length&&(row.status==='partial'||row.issues.length)).length,t('Errors')+' : '+rows.filter(row=>row.errors.length||row.status==='error').length].join(' · ');

@@ -96,7 +96,7 @@ async function runChecks(){
     }
   }finally{
     S.connecting=false;
-    // Même en échec, la fenêtre de connexion peut être fermée après les vérifications.
+    // Even on failure, the login window can be closed after the checks.
     hidden('close-settings',false);
   }
 }
@@ -146,8 +146,8 @@ async function loadSpaces(){
   await loadInventory();
 }
 
-// Recharge les deux API, sans perdre la sélection et le paramétrage en cours.
-// Après un import, une destination qui vient d'être créée devient une entrée existante.
+// Reloads both APIs without losing the current selection and settings.
+// After an import, a destination that was just created becomes an existing entry.
 function inventoryObjectIds(inv){return new Set((inv.objects||(inv.types||[]).flatMap(type=>type.items||[])).map(x=>x.id));}
 async function refreshData({afterImport=false}={}){
   if(!apiReady() || S.refreshing || S.importRunning) return;
@@ -230,7 +230,7 @@ async function loadInventory(){
     if(ticket!==S.inventoryTicket)return;
     S.inventory=inv;
     renderSelection();
-    label('inventory-notes',`${inv.stats.total} objets · ${inv.stats.collections} collections · ${inv.stats.types} types. Les types incluent aussi les objets présents dans des collections.`);
+    label('inventory-notes',`${inv.stats.total} objects · ${inv.stats.collections} collections · ${inv.stats.types} types. Types also include objects that are in collections.`);
   }catch(e){
     if(ticket!==S.inventoryTicket)return;
     label('inventory-notes','Impossible de charger cet espace : '+e.message);
@@ -263,13 +263,13 @@ function renderTypes(){
     const box=document.createElement('div');box.className='type-unit';
     const row=document.createElement('div');row.className='item-row type-row'+(active?' selected':'')+(typeDisabled?' disabled':'');
     const cb=document.createElement('input');cb.type='checkbox';cb.checked=active;cb.disabled=typeDisabled;
-    cb.setAttribute('aria-label','Importer tous les objets de '+type.name);
+    cb.setAttribute('aria-label','Import all objects of '+type.name);
     cb.addEventListener('change',()=>toggleType(type.key));
     const icon=document.createElement('span');icon.className='item-icon';icon.textContent=type.generic?'▧':'▦';
     const title=document.createElement('span');title.className='item-name';title.textContent=type.name;
     const count=document.createElement('span');count.className='item-count';count.textContent=type.count;
     const detail=document.createElement('button');detail.type='button';detail.className='eye-btn'+(S.expandedTypes.has(type.key)?' active':'');
-    detail.title='Voir les objets de '+type.name;detail.setAttribute('aria-label',detail.title);
+    detail.title='View objects of '+type.name;detail.setAttribute('aria-label',detail.title);
     detail.setAttribute('aria-expanded',String(S.expandedTypes.has(type.key)));detail.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>'; 
     detail.addEventListener('click',()=>{if(S.expandedTypes.has(type.key))S.expandedTypes.delete(type.key);else S.expandedTypes.add(type.key);renderSelection();});
     row.append(cb,icon,title,count,detail);box.append(row);
@@ -348,13 +348,13 @@ function renderTarget({skipCollectionRefresh=false}={}){
   if(!selected){$('test-btn').disabled=true;$('import-btn').disabled=true;updateImportButton();return;}
   const src=activeSource(),coll=chosenCollection(), types=chosenTypes();
   let name=S.selection.kind==='space'?src.name:S.selection.kind==='collection'?coll?.name:
-    S.selection.kind==='types'?types.map(t=>t.name).join(', '):`${S.selection.ids.length} objet(s)`;
+    S.selection.kind==='types'?types.map(t=>t.name).join(', '):`${S.selection.ids.length} object(s)`;
   label('selected-name',name||'—');
   label('selected-detail',S.selection.kind==='space'?'Entire space':S.selection.kind==='collection'?`${coll?.count||0} objets`:
-    S.selection.kind==='types'?`${types.length} type(s) sélectionné(s)`:'Individual object selection');
+    S.selection.kind==='types'?`${types.length} type(s) selected`:'Individual object selection');
   const select=$('destination-space');select.replaceChildren();
   const match=S.targetSpaces.find(x=>x.name.toLocaleLowerCase()===src.name.toLocaleLowerCase());
-  select.append(selectOption('__create_same__',`Créer l’espace « ${src.name} »`));
+  select.append(selectOption('__create_same__',`Create the space “${src.name}”`));
   select.append(selectOption('__create_custom__','Create a new space…'));
   S.targetSpaces.forEach(x=>select.append(selectOption('existing:'+x.id,'Espace existant · '+x.name)));
   select.value=match?'existing:'+match.id:'__create_same__';
@@ -382,14 +382,14 @@ async function refreshCollections(){
       if($('destination-space').value!==value)return;
       S.targetCollections=resp.collections;
       resp.collections.forEach(c=>col.append(selectOption('existing:'+c.id,'Collection existante · '+c.name)));
-    }catch(e){toast('Impossible de lire les collections Anytwo : '+e.message);}
+    }catch(e){toast('Unable to read Anytwo collections: '+e.message);}
   }
   col.value='__create__';updateCollectionDestination();renderTypeMappings();
   await refreshTypes();
 }
 async function refreshTypes(){
-  // Un espace de destination à créer n'a aucune liste à lire, et il naîtra
-  // pourtant avec les types du noyau : le serveur les donne sans espace.
+  // A destination space that is yet to be created has no list to read, yet it
+  // will be born with the core types: the server provides them without a space.
   const value=$('destination-space').value,isNew=!value.startsWith('existing:');
   const id=isNew?'':value.slice('existing:'.length);
   S.targetTypes=[];
@@ -397,7 +397,7 @@ async function refreshTypes(){
     const resp=await request('/api/types?space_id='+encodeURIComponent(id));
     if($('destination-space').value!==value)return;
     S.targetTypes=resp.types||[];
-  }catch(e){toast('Impossible de lire les types Anytwo : '+e.message);}
+  }catch(e){toast('Unable to read Anytwo types: '+e.message);}
   renderTypeDecisions();
 }
 function saveTypeDecisions(){
@@ -423,20 +423,20 @@ function renderTypeDecisions(){
   hidden('type-decision-settings',!types.length);
   if(types.length&&!$('destination-space').value.startsWith('existing:')){
     const note=document.createElement('p');note.className='field-hint';
-    note.textContent='Espace de destination à créer : seuls les types du noyau Anytwo peuvent être proposés, puisque l’espace n’existe pas encore. Un type créé sous un nom que l’espace porte déjà est réutilisé au lieu d’être dupliqué.';
+    note.textContent='Destination space to be created: only Anytwo core types can be offered, since the space does not exist yet. A type created under a name the space already has is reused instead of duplicated.';
     panel.append(note);
   }
   for(const t of types){
     const row=document.createElement('div');row.className='type-decision';row.dataset.key=t.key;
     const header=document.createElement('div');header.className='type-map-head';
     const title=document.createElement('strong');title.textContent=t.name;
-    const count=document.createElement('small');count.textContent=t.count+' objet(s)';
+    const count=document.createElement('small');count.textContent=t.count+' object(s)';
     header.append(title,count);
     const select=document.createElement('select');select.className='type-map-select';
-    select.append(selectOption('same','Créer le type « '+t.name+' »'));
+    select.append(selectOption('same','Create the type “'+t.name+'”'));
     select.append(selectOption('rename','Create a type under another name…'));
-    // Les types du noyau portent la mention : ils sont proposés même quand
-    // l'espace de destination n'existe pas encore pour les lister.
+    // Core types carry the label: they are offered even when
+    // the destination space does not exist yet to list them.
     // A Contacts app row shares the Profile id with the Profile row itself:
     // its own value keeps the two apart in the menu.
     S.targetTypes.forEach(x=>select.append(selectOption('existing:'+(x.value||x.id),
@@ -461,7 +461,7 @@ function renderTypeDecisions(){
       const directory=S.targetTypes.find(x=>'existing:'+(x.value||x.id)===select.value&&x.collection_id);
       // The Contacts app already has its collection: no second one to offer.
       hidden(twin,select.value==='page'||!!directory);
-      caption.textContent='Créer aussi la collection « '+chosenName()+' »';
+      caption.textContent='Also create the collection “'+chosenName()+'”';
       hint.textContent=directory
         ?'The objects become '+(directory.type_name||'Profile')+' objects in the Contacts app, filed under « '+directory.collection_name+' ». The type keeps its columns; imported properties go on that collection.'
         :select.value==='page'
@@ -488,7 +488,7 @@ function renderTypeMappings(){
     const row=document.createElement('div');row.className='type-map';row.dataset.key=t.key;
     const header=document.createElement('div');header.className='type-map-head';
     const title=document.createElement('strong');title.textContent=t.name;
-    const count=document.createElement('small');count.textContent=t.count+' objet(s)';header.append(title,count);
+    const count=document.createElement('small');count.textContent=t.count+' object(s)';header.append(title,count);
     const select=document.createElement('select');select.className='type-map-select';
     if(!t.requires_collection)select.append(selectOption('none','No collection (no properties identified)'));
     select.append(selectOption('__create__','Create a new collection'));
@@ -539,8 +539,8 @@ function plan(){
         collection_id:found?.id||null,collection_name:found?.name||el.querySelector('input').value.trim()});
     }
   }
-  // Ce que devient chaque type de la source : le même type, un type au nom
-  // choisi, un type que l'espace avait déjà, ou pas de type du tout.
+  // What each source type becomes: the same type, a type with a
+  // chosen name, a type the space already had, or no type at all.
   for(const el of document.querySelectorAll('.type-decision')){
     const choice=el.querySelector('select').value;
     const found=S.targetTypes.find(x=>'existing:'+(x.value||x.id)===choice);
@@ -548,9 +548,9 @@ function plan(){
       type_mode:['same','rename','page'].includes(choice)?choice:'existing',
       type_name:el.querySelector('.type-map-name').value.trim(),
       type_id:found?.id||'',type_target_name:found?.type_name||found?.name||'',
-      // La case de la ligne : une collection portant le nom du type, à côté
-      // du type lui-même. Le nom vient du type, jamais d'une saisie. Sans
-      // type, il n'y a pas de nom : la case ne compte plus.
+      // The row's checkbox: a collection named after the type, alongside
+      // the type itself. The name comes from the type, never from input. Without
+      // a type, there is no name: the checkbox no longer counts.
       type_collection:choice!=='page'&&!!el.querySelector('.type-map-collection input').checked};
     // Contacts app: file the members into the app's own collection, always.
     if(found?.collection_id)Object.assign(decision,{type_collection:true,collection_mode:'existing',
@@ -584,7 +584,7 @@ function renderFinalReport(report){
   if($('report-resume'))hidden('report-resume',false);
   if(window.Any2AnyReport){window.Any2AnyReport.render(root,report);hidden('export-report',false);return;}
   const totals=report.totals||{};
-  const heading=document.createElement('h3');heading.textContent=`Bilan : ${totals.total||0} objet(s), ${totals.imported||0} complet(s), ${totals.partial||0} partiel(s), ${totals.error||0} erreur(s)`;
+  const heading=document.createElement('h3');heading.textContent=`Summary: ${totals.total||0} object(s), ${totals.imported||0} complete, ${totals.partial||0} partial, ${totals.error||0} error(s)`;
   root.append(heading);
   if(report.status==='interrupted'){
     const fatal=document.createElement('strong');fatal.className='report-error';
@@ -592,7 +592,7 @@ function renderFinalReport(report){
     root.append(fatal);
   }
   for(const message of report.errors||[]){
-    const e=document.createElement('p');e.className='report-error';e.textContent='Erreur générale : '+message;root.append(e);
+    const e=document.createElement('p');e.className='report-error';e.textContent='General error: '+message;root.append(e);
   }
   if((report.resume?.uncertain||[]).length){
     const box=document.createElement('div');box.className='report-warning-box';
@@ -670,7 +670,7 @@ async function startImport(){
           label('log-status','Import running · stop and resume available.');
         }
         else if(evt.event==='message')appendLog(evt.message);
-        else if(evt.event==='object')appendLog(`${evt.name} — ${evt.status==='imported'?'importé':evt.status==='partial'?'partiel':'échec'} · ${evt.issues.length} adaptation(s), ${evt.errors.length} erreur(s)`);
+        else if(evt.event==='object')appendLog(`${evt.name} — ${evt.status==='imported'?'imported':evt.status==='partial'?'partial':'failed'} · ${evt.issues.length} adaptation(s), ${evt.errors.length} error(s)`);
         else if(evt.event==='summary'){renderFinalReport(evt);hadEnd=true;}
         else if(evt.event==='fatal'){appendLog('! '+evt.message);label('log-status','Import interrupted: partial changes may exist.');}
       }
@@ -688,7 +688,7 @@ function appendLog(message){
   el.append(arrow,document.createTextNode(message));
   $('log-lines').append(el);
   $('log-lines').scrollTop=$('log-lines').scrollHeight;
-  label('log-counter',`${$('log-lines').childElementCount} événement(s)`);
+  label('log-counter',`${$('log-lines').childElementCount} event(s)`);
 }
 async function simulate(){
   if(!apiReady())return toast('APIs unavailable: simulation disabled.');

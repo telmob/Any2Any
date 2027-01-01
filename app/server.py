@@ -175,14 +175,14 @@ def demo_inventory(space_id):
         fields = [{'key':'rating','value':4}] if type_ in ('book', 'movie') else []
         return {'id': id_, 'name': name, 'type': type_, 'layout': layout,
                 'raw': {'properties': fields}}
-    cols = [obj('col-books','Ma bibliothèque','collection','collection'),
-            obj('col-films','Films à voir','collection','collection'),
+    cols = [obj('col-books','My library','collection','collection'),
+            obj('col-films','Films to watch','collection','collection'),
             obj('col-projects','Mes projets','collection','collection')]
     objs = [obj('book-dune','Dune','book'), obj('book-1984','1984','book'),
             obj('book-author','Frank Herbert','author'),obj('film-dune','Dune (film)','movie'),
             obj('film-inter','Interstellar','movie'),obj('proj-one','Refonte du site','task'),
             obj('stand-1','Notes personnelles','note','note'),
-            obj('stand-2','Idées de lecture','page'),obj('stand-3','Réunion du lundi','page'),
+            obj('stand-2','Reading ideas','page'),obj('stand-3','Monday meeting','page'),
             obj('contact','Camille Martin','contact')]
     groups = [
         {'id':'type-author','key':'author','name':'Authors','layout':'basic','generic':False,'items':[objs[2]]},
@@ -304,8 +304,8 @@ class Handler(BaseHTTPRequestHandler):
                 diagnostics = probe_anytwo(initial)
                 if 'Connection failed' in diagnostics.get('detail', ''):
                     diagnostics['detail'] = (
-                        f'Anytwo non détecté (port {initial}). Vérifiez que le client est ouvert '
-                        'et que son moteur local est démarré. Vous pouvez saisir le port utilisé par any.exe.')
+                        f'Anytwo not detected (port {initial}). Check that the client is open '
+                        'and that its local engine is running. You can enter the port used by any.exe.')
                 diagnostics['tested_ports'] = candidate_anytwo_ports(preferred)
                 return self.response(diagnostics)
             if path == '/api/spaces':
@@ -349,15 +349,15 @@ class Handler(BaseHTTPRequestHandler):
                              {'id':'target-bookmark','key':'bookmark','name':'Bookmark'},
                              {'id':'target-profile','key':'profile','name':'Contact'}]
                 elif not sid:
-                    # Espace de destination à créer : il n'a encore aucune liste
-                    # à lire, mais il naîtra avec les types du noyau.
+                    # Destination space to be created: it has no list yet
+                    # to read, but it will start with the core types.
                     types = with_builtin_types([])
                 else:
                     types = Anytwo(STATE['settings']['anytwo_port']).types(sid)
                 return self.response({'types':types})
             if path == '/api/report/latest':
                 if STATE.get('latest_report') is None:
-                    return self.response({'error':'Pas de rapport disponible.'},404)
+                    return self.response({'error':'No report available.'},404)
                 return self.response(STATE['latest_report'])
             if path == '/api/import-data':
                 qs=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -601,7 +601,7 @@ def main():
     parser.add_argument('--demo', action='store_true', help='Interface with sample data, without APIs')
     parser.add_argument('--profile', choices=tuple(PROFILES), default=RUNTIME_PROFILE.name, help='Settings profile (unified app or isolated development)')
     parser.add_argument('--port', type=int, default=None, help='Web port (default: profile port)')
-    parser.add_argument('--no-browser', action='store_true', help='Ne pas ouvrir le navigateur')
+    parser.add_argument('--no-browser', action='store_true', help='Do not open the browser')
     args = parser.parse_args()
     configure_runtime(args.profile)
     STATE['demo'] = args.demo
