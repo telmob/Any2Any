@@ -108,6 +108,51 @@ def requires_collection(typ):
 
 
 
+TYPE_DESTINATION_MODES = ('same', 'rename', 'existing', 'page')
+
+
+def type_decisions(target):
+    """Le choix de destination de chaque type source, indexé par clé."""
+    return {str(row.get('key')): row for row in (target.get('type_mappings') or [])
+            if isinstance(row, dict) and row.get('key')}
+
+
+def check_type_decision(row, label):
+    """Vérifie le choix fait pour un type, avant la moindre écriture."""
+    mode = str(row.get('type_mode') or 'same').strip() or 'same'
+    if mode not in TYPE_DESTINATION_MODES:
+        raise APIError(f'Destination de type inconnue pour « {label} ».')
+    if mode == 'rename' and not str(row.get('type_name') or '').strip():
+        raise APIError(f'Donnez un nom au nouveau type de « {label} ».')
+    if mode == 'existing' and not str(row.get('type_id') or '').strip():
+        raise APIError(f'Choisissez le type Anytwo de « {label} ».')
+    return mode
+
+
+def type_decision_notes(inventory, target, keys):
+    """Dit, type par type, ce que l'import va créer, réutiliser ou laisser.
+
+    Anytype donne la même mise en page à des types différents : le choix est
+    celui de l'utilisateur, et l'essai à blanc le répète avant d'écrire quoi
+    que ce soit.
+    """
+    decisions = type_decisions(target)
+    for typ in inventory['types']:
+        if typ['key'] not in keys:
+            continue
+        row = decisions.get(typ['key'], {})
+        mode = check_type_decision(row, typ['name'])
+        count = len(typ['items'])
+        if mode == 'page':
+            yield f'TYPE « {typ["name"]} » → aucun type Anytwo : les objets naissent en page ({count} objet(s)).'
+        elif mode == 'existing':
+            target_name = str(row.get('type_target_name') or row.get('type_id') or '')
+            yield f'TYPE « {typ["name"]} » → type Anytwo existant « {target_name} » ({count} objet(s)) ; ses colonnes restent inchangées.'
+        else:
+            name = str(row.get('type_name') or '').strip() if mode == 'rename' else ''
+            yield f'TYPE « {typ["name"]} » → type Anytwo « {name or typ["name"]} », créé s’il n’existe pas, avec son template ({count} objet(s)).'
+
+
 def is_generic_type(typ):
     return str(typ.get('key', '')).casefold() in GENERIC_TYPES or str(typ.get('layout', '')).casefold() == 'note'
 
@@ -239,6 +284,8 @@ def fidelity_notes(plan):
         yield 'FIDÉLITÉ : aucun template vierge créé (option désactivée).'
     if plan.get('mirror_types', True):
         yield 'FIDÉLITÉ : les types de la source seront recréés dans Anytwo et chaque objet naîtra avec le sien.'
+        yield ('FIDÉLITÉ : chaque type suit le choix fait à l’écran — type recréé sous son nom, '
+               'type créé sous un autre nom, type Anytwo existant, ou aucun type.')
     else:
         yield 'FIDÉLITÉ : types non recréés ; les objets naissent en page (option désactivée).'
     if plan.get('import_archived', True):
@@ -331,6 +378,12 @@ def simulate(anytype, inventory, plan):
             if setting['collection_mode'] == 'create' and not str(setting.get('collection_name') or '').strip():
                 raise APIError(f'Nom de collection manquant pour le type « {t["name"]} ».')
             yield f'→ {"Création simulée" if setting["collection_mode"] == "create" else "Utilisation"} de la collection « {setting.get("collection_name")} » pour le type « {t["name"]} ». '
+
+    chosen_ids = {x['id'] for x in selected}
+    covered = {t['key'] for t in inventory['types']
+               if kind == 'space' or any(obj['id'] in chosen_ids for obj in t['items'])}
+    for note in type_decision_notes(inventory, target, covered):
+        yield note
 
     if target.get('space_mode') == 'existing':
         yield f'→ Utilisation de l’espace Anytwo « {target["space_name"]} ».'
