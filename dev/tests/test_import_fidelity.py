@@ -281,7 +281,8 @@ class FidelityOptionsUiTests(unittest.TestCase):
     def test_both_options_are_offered_and_checked_by_default(self):
         html = self.read('app/static/index.html')
         for ident in ('hints-option', 'blank-templates-option', 'types-option',
-                      'archive-option', 'favorites-option'):
+                      'archive-option', 'favorites-option', 'orphan-files-option',
+                      'native-bookmarks-option'):
             self.assertIn('id="%s" checked' % ident, html)
 
     def test_the_plan_carries_both_options(self):
@@ -297,6 +298,10 @@ class FidelityOptionsUiTests(unittest.TestCase):
         self.assertIn("?!!$('archive-option').checked:true", script)
         self.assertIn("import_favorites:$('favorites-option')", script)
         self.assertIn("?!!$('favorites-option').checked:true", script)
+        self.assertIn("orphan_files:$('orphan-files-option')", script)
+        self.assertIn("?!!$('orphan-files-option').checked:true", script)
+        self.assertIn("native_bookmarks:$('native-bookmarks-option')", script)
+        self.assertIn("?!!$('native-bookmarks-option').checked:true", script)
 
     def test_the_labels_and_the_dry_run_lines_are_translated(self):
         catalog = self.read('app/static/i18n.js')
@@ -305,7 +310,9 @@ class FidelityOptionsUiTests(unittest.TestCase):
                       'Créer un template vierge pour les types sans template',
                       'Recréer les types de la source dans Anytwo',
                       'Importer les objets archivés et la corbeille',
-                      'Reprendre les favoris'):
+                      'Reprendre les favoris',
+                      'Importer les fichiers sans objet',
+                      'Importer les bookmarks en favoris natifs'):
             self.assertIn(label, html)
             self.assertIn('"%s": [' % label, catalog)
         for line in ('FIDÉLITÉ : restes de template conservés tels quels (option désactivée).',
@@ -315,7 +322,9 @@ class FidelityOptionsUiTests(unittest.TestCase):
                      'Archivé à la source : placé dans la corbeille Anytwo',
                      'Dans la corbeille à la source : placé dans la corbeille Anytwo',
                      'FIDÉLITÉ : favoris de la source non repris (option désactivée).',
-                     'Favoris de la source laissés de côté (option désactivée).'):
+                     'Favoris de la source laissés de côté (option désactivée).',
+                     'FIDÉLITÉ : fichiers sans objet laissés dans la source (option désactivée).',
+                     'FIDÉLITÉ : bookmarks importés en page avec un lien titré (option désactivée).'):
             self.assertIn('"%s": [' % line, catalog)
         # A runtime value makes it a template entry, with its placeholder kept.
         self.assertIn('"Objet archivé non placé dans la corbeille : {}": [', catalog)
@@ -333,6 +342,17 @@ class FidelityOptionsUiTests(unittest.TestCase):
             'FIDÉLITÉ : favoris de la source non repris (option désactivée).',
             'FIDÉLITÉ : les bookmarks de la source deviendront des favoris natifs, '
             'avec leur URL et leur favicon, au lieu de pages portant un lien.'])
+
+    def test_the_dry_run_announces_the_two_last_options_when_they_are_off(self):
+        plan = {'files': True, 'orphan_files': False, 'native_bookmarks': False}
+        lines = list(fidelity_notes(plan))
+        self.assertIn('FIDÉLITÉ : bookmarks importés en page avec un lien titré (option désactivée).', lines)
+        self.assertIn('FIDÉLITÉ : fichiers sans objet laissés dans la source (option désactivée).', lines)
+
+    def test_the_orphan_line_is_silent_when_the_files_are_not_imported(self):
+        # Nothing to say about files without an object when no file travels.
+        lines = list(fidelity_notes({'files': False}))
+        self.assertFalse([line for line in lines if 'fichiers' in line or 'Fichiers' in line])
 
     def test_the_dry_run_defaults_to_the_engine_behaviour(self):
         lines = list(fidelity_notes({}))

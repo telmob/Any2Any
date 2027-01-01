@@ -2882,6 +2882,13 @@
     "Template vierge non créé : {}": ["Blank template not created: {}", "Leere Vorlage nicht erstellt: {}"],
     "Propriétés du template non complétées : {}": ["Properties of the template not completed: {}", "Eigenschaften der Vorlage nicht vervollständigt: {}"]
   });
+  // Labels of the two last fidelity options in the import screen.
+  Object.assign(messages, {
+    "Importer les fichiers sans objet": ["Import the files without an object", "Dateien ohne Objekt importieren"],
+    "Les fichiers que la source ne rattache à aucun objet sont rassemblés sur une page de l’espace cible ; sans l’option ils restent à la source": ["The files the source attaches to no object are gathered on one page of the destination space; without the option they stay at the source", "Die Dateien, die die Quelle keinem Objekt zuordnet, werden auf einer Seite des Zielbereichs gesammelt; ohne die Option bleiben sie in der Quelle"],
+    "Importer les bookmarks en favoris natifs": ["Import the bookmarks as native bookmarks", "Lesezeichen als native Lesezeichen importieren"],
+    "Le bookmark naît avec le type Favori, son URL et son favicon, au lieu d’une page portant un lien": ["The bookmark is born with the Bookmark type, its URL and its favicon, instead of a page carrying a link", "Das Lesezeichen entsteht mit dem Typ Lesezeichen, seiner URL und seinem Favicon statt als Seite mit einem Link"]
+  });
   const templateRules=Object.entries(templates).map(([fr,pair])=>({
     rx:new RegExp('^'+fr.split('{}').map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('([\\s\\S]*?)')+'$'),
     en:pair[0],de:pair[1]}));

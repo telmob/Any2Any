@@ -462,7 +462,9 @@ function plan(){
     blank_templates:$('blank-templates-option')?!!$('blank-templates-option').checked:true,
     mirror_types:$('types-option')?!!$('types-option').checked:true,
     import_archived:$('archive-option')?!!$('archive-option').checked:true,
-    import_favorites:$('favorites-option')?!!$('favorites-option').checked:true};
+    import_favorites:$('favorites-option')?!!$('favorites-option').checked:true,
+    orphan_files:$('orphan-files-option')?!!$('orphan-files-option').checked:true,
+    native_bookmarks:$('native-bookmarks-option')?!!$('native-bookmarks-option').checked:true};
 }
 
 function updateImportButton(){
