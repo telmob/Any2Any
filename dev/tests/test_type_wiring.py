@@ -107,9 +107,11 @@ class TypeWiringTests(unittest.TestCase):
         FakeMirror.instances = []
 
     def test_object_and_template_are_born_as_the_mirrored_type(self):
+        # L'identifiant voyage, jamais le xKey : les routes de l'espace ne
+        # résolvent un type personnalisé que par son id.
         report, engine, handles = run_import()
-        self.assertEqual(handles['create_object'].call_args.kwargs.get('type_key'), 'task_x')
-        self.assertEqual(handles['create_template'].call_args.kwargs.get('type_key'), 'task_x')
+        self.assertEqual(handles['create_object'].call_args.kwargs.get('type_key'), 't-task')
+        self.assertEqual(handles['create_template'].call_args.kwargs.get('type_key'), 't-task')
         self.assertEqual([row['xkey'] for row in report['created']['types']], ['task_x'])
         # Le nom, la mise en page et l'emoji de la source arrivent au miroir.
         call = FakeMirror.instances[0].calls[0]
@@ -119,8 +121,8 @@ class TypeWiringTests(unittest.TestCase):
     def test_the_type_gets_its_default_template(self):
         _, engine, handles = run_import()
         default = handles['set_type_default_template']
-        default.assert_called_once_with(engine.target, 'dest', 'task_x', 'template')
-        self.assertEqual(engine.report['templates']['type_defaults'][0]['handle'], 'task_x')
+        default.assert_called_once_with(engine.target, 'dest', 't-task', 'template')
+        self.assertEqual(engine.report['templates']['type_defaults'][0]['handle'], 't-task')
 
     def test_an_option_switched_off_keeps_the_historical_page(self):
         report, engine, handles = run_import(plan_extra={'mirror_types': False})
@@ -135,9 +137,19 @@ class TypeWiringTests(unittest.TestCase):
         self.assertTrue(engine.type_mirror_detail)
         self.assertEqual(engine.report.get('types', {}).get('unavailable'), engine.type_mirror_detail)
 
+    def test_the_xkey_is_only_a_fallback_when_the_answer_has_no_id(self):
+        class Idless(FakeMirror):
+            def ensure(self, key, name='', *, layout='', emoji=''):
+                row = FakeMirror.ensure(self, key, name, layout=layout, emoji=emoji)
+                row['id'] = ''
+                return row
+
+        _, _, handles = run_import(mirror=Idless)
+        self.assertEqual(handles['create_object'].call_args.kwargs.get('type_key'), 'task_x')
+
     def test_the_resume_fingerprint_carries_the_type(self):
-        request = ResumeSupport.page_creation_request(object(), 'Task', ['tasks'], type_key='task_x')
-        self.assertEqual(request['type'], 'task_x')
+        request = ResumeSupport.page_creation_request(object(), 'Task', ['tasks'], type_key='t-task')
+        self.assertEqual(request['type'], 't-task')
         self.assertEqual(ResumeSupport.page_creation_request(object(), 'Task', [])['type'], 'page')
 
 

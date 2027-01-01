@@ -8,7 +8,9 @@ from urllib.parse import urlsplit
 import target_contract
 from api_clients import Anytwo, APIError, create_object, owner_path
 from anytwo_backend import add_column, list_columns, set_column_value
-from target_types import TypeMirror, glyph_for, mirrored, xkey_slug
+from anytwo_backend import create_template
+from target_types import (LUCIDE_PACK, TypeMirror, glyph_for, icon_cid, mirrored,
+                          xkey_slug)
 
 CONTRACT = {'paths': {
     '/v1/spaces': {'get': {}},
@@ -31,6 +33,9 @@ class Target(BaseHTTPRequestHandler):
     refuse_xkeys = set()
     refuse_glyph = False
     reject_types = set()
+    # Le serveur ne résout un type personnalisé que par son identifiant :
+    # seuls les types du noyau ont un xKey qui lui est égal.
+    core_types = {'page', 'template', 'dataview'}
     owner_handles = 'id'
     ignore_patch = False
 
@@ -75,15 +80,20 @@ class Target(BaseHTTPRequestHandler):
             xkey = str(body.get('xKey') or '')
             if xkey in Target.refuse_xkeys:
                 return self._send(400, {'message': 'xKey already used'})
-            if Target.refuse_glyph and body.get('icon'):
+            if Target.refuse_glyph and body.get('iconCid'):
                 return self._send(422, {'message': 'icon glyph unknown'})
+            if body.get('icon'):
+                return self._send(400, {'message': 'unknown field icon'})
             identifier = 't-' + xkey
             Target.types[identifier] = {'id': identifier, 'xKey': xkey, 'name': body.get('name'),
-                                       'icon': body.get('icon')}
+                                       'iconCid': body.get('iconCid')}
             return self._send(200, {'typeId': identifier, 'xKey': xkey})
         if path == '/v1/spaces/d1/objects':
-            if str(body.get('type')) in Target.reject_types:
+            handle = str(body.get('type'))
+            if handle in Target.reject_types:
                 return self._send(400, {'message': 'unknown type'})
+            if handle not in Target.core_types and handle not in Target.types:
+                return self._send(404, {'code': 'type.not_found', 'message': 'type not found'})
             identifier = 'o%d' % (len(Target.objects) + 1)
             Target.objects[identifier] = body
             return self._send(200, {'objectId': identifier})
@@ -162,7 +172,14 @@ class TypeMirrorTests(unittest.TestCase):
         mirror = TypeMirror(self.api, 'd1')
         row = mirror.ensure('note', 'Note')
         self.assertEqual(row['xkey'], 'note')
-        self.assertEqual(Target.types[row['id']]['icon'], {'glyph': 'sticky-note'})
+        # La route des types refuse le champ « icon » : le glyphe voyage dans
+        # l'enveloppe iconCid, la seule que le client sache relire.
+        saved = Target.types[row['id']]['iconCid']
+        self.assertTrue(saved.startswith('icon:v2:'), saved)
+        self.assertEqual(json.loads(saved.removeprefix('icon:v2:')),
+                         {'assignment': {'kind': 'pack',
+                                         'ref': {'packId': LUCIDE_PACK, 'glyphId': 'sticky-note'}},
+                          'color': 'grey'})
         self.assertIs(mirror.ensure('note', 'Note'), row)
         self.assertEqual(sum(1 for call in Target.calls if call[0] == 'POST'), 1)
 
@@ -187,7 +204,11 @@ class TypeMirrorTests(unittest.TestCase):
     def test_refused_glyph_still_creates_the_type(self):
         Target.refuse_glyph = True
         row = TypeMirror(self.api, 'd1').ensure('note', 'Note')
-        self.assertIsNone(Target.types[row['id']]['icon'])
+        self.assertIsNone(Target.types[row['id']]['iconCid'])
+
+    def test_the_glyph_envelope_is_empty_without_a_glyph(self):
+        self.assertEqual(icon_cid(''), '')
+        self.assertIn('"glyphId":"book"', icon_cid('book'))
 
     def test_system_types_are_not_mirrored(self):
         mirror = TypeMirror(self.api, 'd1')
@@ -239,16 +260,47 @@ class TypeMirrorTests(unittest.TestCase):
         self.assertEqual(mirror.owner('note'), 'type:note')
 
     # --- objets --------------------------------------------------------------
-    def test_object_is_created_with_its_type(self):
-        oid = create_object(self.api, 'd1', 'Dune', ['c1'], type_key='livre')
-        self.assertEqual(Target.objects[oid]['type'], 'livre')
+    def test_object_is_created_with_the_id_of_its_mirrored_type(self):
+        row = TypeMirror(self.api, 'd1').ensure('book', 'Livre')
+        oid = create_object(self.api, 'd1', 'Dune', ['c1'], type_key=row['id'])
+        self.assertEqual(Target.objects[oid]['type'], row['id'])
+
+    def test_an_xkey_is_not_a_handle_the_destination_resolves(self):
+        # Le serveur répond « type.not_found » à un xKey de type personnalisé :
+        # c'est le 404 qui faisait naître tout l'import en page.
+        row = TypeMirror(self.api, 'd1').ensure('book', 'Livre')
+        warnings = []
+        oid = create_object(self.api, 'd1', 'Dune', [], type_key=row['xkey'],
+                            icon_warnings=warnings)
+        self.assertEqual(Target.objects[oid]['type'], 'page')
+        self.assertTrue(any(row['xkey'] in message for message in warnings))
 
     def test_unknown_type_degrades_to_page_with_a_warning(self):
-        Target.reject_types = {'livre'}
+        row = TypeMirror(self.api, 'd1').ensure('book', 'Livre')
+        Target.reject_types = {row['id']}
         warnings = []
-        oid = create_object(self.api, 'd1', 'Dune', ['c1'], type_key='livre', icon_warnings=warnings)
+        oid = create_object(self.api, 'd1', 'Dune', ['c1'], type_key=row['id'],
+                            icon_warnings=warnings)
         self.assertEqual(Target.objects[oid]['type'], 'page')
-        self.assertTrue(any('livre' in message for message in warnings))
+        self.assertTrue(any(row['id'] in message for message in warnings))
+
+    def test_a_template_degrades_to_page_instead_of_being_lost(self):
+        # Sans ce repli, le type refusé coûtait le template lui-même : le log
+        # de l'import ne montrait que des noms de templates en échec.
+        issues = []
+        oid = create_template(self.api, 'd1', 'Template Anytype', ['c1'],
+                              type_key='notas_de_aula', issues=issues)
+        self.assertEqual(Target.objects[oid]['type'], 'page')
+        self.assertIn('template', Target.objects[oid]['collections'])
+        self.assertTrue(any('notas_de_aula' in message for message in issues))
+
+    def test_a_template_of_a_mirrored_type_is_born_as_that_type(self):
+        row = TypeMirror(self.api, 'd1').ensure('book', 'Livre')
+        issues = []
+        oid = create_template(self.api, 'd1', 'Book template', [], type_key=row['id'],
+                              issues=issues)
+        self.assertEqual(Target.objects[oid]['type'], row['id'])
+        self.assertEqual(issues, [])
 
     def test_type_default_template_is_confirmed(self):
         from anytwo_backend import set_type_default_template
