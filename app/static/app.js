@@ -424,7 +424,7 @@ function renderTypeDecisions(){
   hidden('type-decision-settings',!types.length);
   if(types.length&&!$('destination-space').value.startsWith('existing:')){
     const note=document.createElement('p');note.className='field-hint';
-    note.textContent='Destination space to be created: only Anytwo core types can be offered, since the space does not exist yet. A type created under a name the space already has is reused instead of duplicated.';
+    note.textContent='Destination space to be created: the core types and the mini apps (Tasks, Bookmarks, Contacts) are offered, since the import sets them up first. A type created under a name the space already has is reused instead of duplicated.';
     panel.append(note);
   }
   // Why an expected destination is missing (the Contacts app, typically):
@@ -445,8 +445,12 @@ function renderTypeDecisions(){
     // the destination space does not exist yet to list them.
     // A Contacts app row shares the Profile id with the Profile row itself:
     // its own value keeps the two apart in the menu.
+    // Mini app rows (Tasks, Bookmarks, Contacts) and their collections
+    // (Projects, People, Organisations): the import sets the apps up in the
+    // destination, so they are offered for a space still to be created too.
     S.targetTypes.forEach(x=>select.append(selectOption('existing:'+(x.value||x.id),
-      x.app==='contacts'?'Contacts app · '+x.name
+      x.app&&x.collection_xkey?'Collection · '+x.name+' ('+x.type_name+')'
+      :x.app?'Mini app · '+x.name+' ('+x.type_name+')'
       :x.builtin?'Anytwo core type · '+x.name:'Existing Anytwo type · '+x.name)));
     select.append(selectOption('page','No type: import as a page'));
     const saved=S.typePrefs[t.key];
@@ -464,12 +468,12 @@ function renderTypeDecisions(){
     const hint=document.createElement('p');hint.className='type-map-hint';
     const describe=()=>{
       hidden(input,select.value!=='rename');
-      const directory=S.targetTypes.find(x=>'existing:'+(x.value||x.id)===select.value&&x.collection_id);
-      // The Contacts app already has its collection: no second one to offer.
+      const directory=S.targetTypes.find(x=>'existing:'+(x.value||x.id)===select.value&&(x.collection_id||x.collection_xkey));
+      // An app collection is the destination itself: no second one to offer.
       hidden(twin,select.value==='page'||!!directory);
       caption.textContent='Also create the collection “'+chosenName()+'”';
       hint.textContent=directory
-        ?'The objects become '+(directory.type_name||'Profile')+' objects in the Contacts app, filed under « '+directory.collection_name+' ». The type keeps its columns; imported properties go on that collection.'
+        ?'The objects become '+(directory.type_name||'Profile')+' objects filed under the collection “'+directory.collection_name+'”. The type keeps its columns; imported properties go on that collection.'
         :select.value==='page'
         ?'The objects of this type will be born as pages, as before the type mirror.'
         :select.value.startsWith('existing:')
@@ -558,9 +562,12 @@ function plan(){
       // the type itself. The name comes from the type, never from input. Without
       // a type, there is no name: the checkbox no longer counts.
       type_collection:choice!=='page'&&!!el.querySelector('.type-map-collection input').checked};
-    // Contacts app: file the members into the app's own collection, always.
-    if(found?.collection_id)Object.assign(decision,{type_collection:true,collection_mode:'existing',
-      collection_id:found.collection_id,collection_name:found.collection_name});
+    // App collection (Contacts, People, Organisations, Projects): file the
+    // members into it, always. Its id may be known only at import time, once
+    // the app is set up: the xKey travels with the decision.
+    if(found?.collection_id||found?.collection_xkey)Object.assign(decision,{type_collection:true,
+      collection_mode:'existing',collection_id:found.collection_id||null,
+      collection_xkey:found.collection_xkey||'',collection_name:found.collection_name});
     mappings.set(el.dataset.key,{...(mappings.get(el.dataset.key)||{}),...decision});
   }
   target.type_mappings=[...mappings.values()];
@@ -651,7 +658,7 @@ async function startImport(){
   if(p.target.collection_mode==='create'&&!p.target.collection_name)return toast('Enter the collection name.');
   if(p.target.type_mappings.some(t=>t.collection_mode==='create'&&!t.collection_name))return toast('Enter each collection name.');
   if(p.target.type_mappings.some(t=>t.type_mode==='rename'&&!t.type_name))return toast('Give the name of each new type.');
-  const confirmText='Import into Anytwo?\n\nSpaces, collections, properties and objects will be created or completed. There is no automatic rollback.\n\nStart with a test space.';
+  const confirmText='Import into Anytwo?\n\nBefore you go on, in Anytwo:\n• Settings ▸ Experimental: Dual navigation is ON.\n• Mini Apps: Tasks, Bookmarks and Contacts are shown.\n• Collections: Organisations, People and Projects are shown.\nThe import sets these apps up in the space itself; showing them is done in the app.\n\nSpaces, collections, properties and objects will be created or completed. There is no automatic rollback.\n\nStart with a test space.';
   if(!window.confirm(confirmText))return;
   if($('technical-log'))$('technical-log').open=true;
   hidden('log-overlay',false);hidden('import-report',true);if($('report-resume'))hidden('report-resume',true);hidden('export-report',true);

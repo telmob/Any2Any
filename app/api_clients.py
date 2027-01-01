@@ -478,6 +478,114 @@ def contact_destinations(port, space_id, types):
     return contact_lookup(port, space_id, types)[0]
 
 
+# The mini apps and collections every import space is given. The importer
+# sets these apps up in the destination before anything is created (see
+# ensure_apps), so the screen offers them for an existing space and for one
+# still to be created alike. Each row: screen value, app, label, type xKey,
+# type name, collection xKey (None: the type alone is the destination).
+# Projects have no type of their own in the Tasks app: they are pages filed
+# under the "project" collection.
+APP_DESTINATIONS = (
+    ('app:tasks', 'tasks', 'Tasks', 'task', 'Task', None),
+    ('app:projects', 'tasks', 'Projects', 'page', 'Page', 'project'),
+    ('app:bookmarks', 'bookmarks', 'Bookmarks', 'bookmark', 'Bookmark', None),
+    ('app:contacts', 'contacts', 'Contacts', 'profile', 'Profile', 'contact'),
+    ('app:people', 'contacts', 'People', 'profile', 'Profile', 'person'),
+    ('app:organisations', 'contacts', 'Organisations', 'profile', 'Profile', 'organization'),
+)
+
+# Catalog usecases set up in every destination, in this order. "people"
+# brings the Profile type and the People / Organisations collections,
+# "contact" the Contacts collection and "contacts" the Contacts mini app.
+APP_USECASES = ('tasks', 'bookmarks', 'people', 'contact', 'contacts')
+
+# A usecase is already there when the space lists these collection xKeys.
+APP_MARKERS = {'tasks': ('project', 'area'), 'bookmarks': ('bookmark_folder',),
+               'people': ('person', 'organization'), 'contact': ('contact',)}
+
+
+def collection_index(rows):
+    """Destination collections by xKey (lowercase), hidden ones excluded."""
+    index = {}
+    for row in rows or []:
+        if not item_id(row) or row.get('hidden'):
+            continue
+        xkey = str(row.get('xKey') or row.get('x_key') or row.get('key') or '').casefold()
+        if xkey and xkey not in index:
+            index[xkey] = {'id': str(item_id(row)), 'name': item_name(row) or xkey}
+    return index
+
+
+def app_destinations(types, collections=None):
+    """The mini app rows of the type screen, whatever the space holds yet.
+
+    A type or collection the space already lists lends its id and its name;
+    otherwise the xKey stands in and is resolved at import time, after
+    ensure_apps has installed the apps.
+    """
+    by_key = {str(row.get('key') or '').casefold(): row for row in types or []
+              if not row.get('app')}
+    index = collection_index(collections) if collections is not None else {}
+    rows = []
+    for value, app, label, tkey, tname, cxkey in APP_DESTINATIONS:
+        listed = by_key.get(tkey) or {}
+        row = {'value': value, 'id': str(listed.get('id') or tkey), 'key': tkey,
+               'name': label, 'type_name': str(listed.get('name') or tname), 'app': app}
+        if cxkey:
+            found = index.get(cxkey) or {}
+            row.update({'collection_xkey': cxkey, 'collection_id': found.get('id', ''),
+                        'collection_name': found.get('name') or label})
+        rows.append(row)
+    return rows
+
+
+def destination_rows(types, collections=None):
+    """Everything the type screen offers: the space's own types, Profile, and
+    the mini app rows. Task and Bookmark are offered through their apps only,
+    so they do not appear twice."""
+    app_keys = {'task', 'bookmark'}
+    own = [row for row in with_builtin_types(types)
+           if str(row.get('key') or '').casefold() not in app_keys]
+    return sort_named(own) + app_destinations(types, collections)
+
+
+def ensure_apps(api, sid, usecases=APP_USECASES):
+    """Set the Tasks, Bookmarks and Contacts mini apps up in the destination.
+
+    Returns (installed, notes). An app the space already has is left alone:
+    its collections are already listed. A refusal costs nothing but a note;
+    the import goes on and the report says which app is missing.
+    """
+    try:
+        rows = unwrap_list(local_get(api.port, f'/v1/spaces/{_segment(sid)}/collections',
+                                     timeout=15), 'collections')
+        present = set(collection_index(rows))
+    except (APIError, OSError, ValueError):
+        present = set()
+    installed, notes = [], []
+    for usecase in usecases:
+        markers = APP_MARKERS.get(usecase)
+        if markers and all(marker in present for marker in markers):
+            continue
+        if usecase == 'contacts' and 'contact' not in installed and 'contact' in present:
+            continue
+        try:
+            target_write(api, f'/catalog/{_segment(usecase)}/setup', {'spaceId': sid}, timeout=60)
+            installed.append(usecase)
+        except APIError as exc:
+            if exc.status == 409:
+                continue
+            notes.append('Mini app "' + usecase + '" not set up in the destination: ' + str(exc))
+    return installed, notes
+
+
+def app_collection_ids(api, sid):
+    """Destination collections by xKey, read after the apps are set up."""
+    rows = unwrap_list(local_get(api.port, f'/v1/spaces/{_segment(sid)}/collections',
+                                 timeout=15), 'collections')
+    return collection_index(rows)
+
+
 @dataclass
 class Anytwo:
     port: int
@@ -495,9 +603,10 @@ class Anytwo:
         """The types this space already offers, for a source type to land in.
 
         These are the types the client shows behind its create button: no
-        system objects, no hidden types. The core types (Task, Bookmark,
-        Profile) are added, since every space carries them, and so are the
-        Contacts app collections when the space has the app.
+        system objects, no hidden types. Profile is added, since every space
+        carries it, and so are the mini app rows (Tasks, Projects, Bookmarks,
+        Contacts, People, Organisations): the importer sets those apps up in
+        the destination before it writes anything.
         """
         return self.types_with_notes(space_id)[0]
 
@@ -513,9 +622,12 @@ class Anytwo:
                     or xkey.lower() in SYSTEM_TARGET_TYPES:
                 continue
             result.append({'id': identifier, 'key': xkey, 'name': item_name(x) or xkey})
-        rows = sort_named(with_builtin_types(result))
-        contacts, reason = contact_lookup(self.port, space_id, rows)
-        return rows + contacts, ([reason] if reason else [])
+        try:
+            collections = unwrap_list(local_get(self.port, f'/v1/spaces/{sid}/collections',
+                                                timeout=15), 'collections')
+        except (APIError, OSError, ValueError):
+            collections = []
+        return destination_rows(result, collections), []
 
     def collections(self, space_id):
         sid = urllib.parse.quote(space_id, safe='')

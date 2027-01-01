@@ -134,3 +134,9 @@
 
 /* Native hidden state must win over author display:flex/inline-flex rules. */
 [hidden]{display:none!important}
+
+/* Pre-import checklist: Dual navigation and the mini apps. */
+.prereq-notice{margin:0 0 16px;padding:12px 14px;border:1px solid #e0b04a;border-radius:10px;background:rgba(224,176,74,.10);font-size:13px;line-height:1.45}
+.prereq-notice strong{display:block;margin-bottom:6px}
+.prereq-notice ol{margin:0;padding-left:18px}
+.prereq-notice li+li{margin-top:4px}

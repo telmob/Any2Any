@@ -29,7 +29,7 @@ import re
 import unicodedata
 from urllib.parse import quote, unquote, urlparse, parse_qs
 
-from api_clients import APIError, FileUnavailable, anytype_download, anytype_property_definitions
+from api_clients import APIError, FileUnavailable, anytype_download, anytype_property_definitions, app_collection_ids, ensure_apps
 from anytwo_backend import (
                          create_space, create_collection, create_object, list_columns,
                          add_column, set_column_value, set_markdown, append_markdown,
@@ -1658,7 +1658,17 @@ class Engine(ResumeSupport):
     def type_column(self, key, name, *, force=False):
         typmap = self.type_mapping(key)
         if typmap.get('collection_mode')=='existing':
-            return self.col('type:'+key, typmap.get('collection_name') or name, typmap.get('collection_id'))
+            existing = typmap.get('collection_id')
+            xkey = str(typmap.get('collection_xkey') or '').casefold()
+            if xkey:
+                # A mini app collection (Projects, People…): its id is known
+                # only once the import has set the app up in this space.
+                found = (getattr(self,'app_collections',{}) or {}).get(xkey) or {}
+                existing = found.get('id') or existing
+                if not existing:
+                    self.type_warnings.add('Collection "'+str(typmap.get('collection_name') or xkey)
+                                           +'" not found in the destination: a collection of that name is created')
+            return self.col('type:'+key, typmap.get('collection_name') or name, existing or None)
         # La case cochée sur la ligne du type demande une collection portant le
         # nom du type : elle passe avant le repli, et le nom ne se discute pas.
         if typmap.get('type_collection'):
@@ -2358,6 +2368,22 @@ class Engine(ResumeSupport):
             return sid
         self.dest_sid = self.resume_destination(target, create_destination)
         if self.dest_sid in created_space:self.copy_space_icon()
+        # The Tasks, Bookmarks and Contacts mini apps are set up before the
+        # first type or object: the screen offered their collections (Projects,
+        # People, Organisations, Contacts) for this space, created or not.
+        self.app_collections={}
+        if plan.get('setup_apps', True):
+            try:
+                installed, app_notes = ensure_apps(self.target, self.dest_sid)
+            except (APIError, OSError, ValueError) as exc:
+                installed, app_notes = [], ['Mini apps not set up: '+str(exc)]
+            if installed:
+                yield self.emit('message',message='Mini apps set up in the destination: '+', '.join(installed)+'.')
+            for note in app_notes:
+                self.type_warnings.add(note)
+                yield self.emit('message',message='! '+note)
+        try: self.app_collections=app_collection_ids(self.target,self.dest_sid)
+        except (APIError, OSError, ValueError): self.app_collections={}
         # Le miroir de types est interrogé avant la première création : chaque
         # objet doit naître avec son type, pas en page filiée à une collection.
         self.types=TypeMirror(self.target,self.dest_sid,create_once=self.create_once,

@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from app_version import VERSION
 from api_clients import (Anytype, Anytwo, APIError, discover_anytwo_port, probe_anytwo,
-                         candidate_anytwo_ports, with_builtin_types)
+                         candidate_anytwo_ports, destination_rows)
 from logic import build_inventory, summary_inventory, simulate
 from migration import Engine
 from import_journal import ImportJournal, journal_files, purge, last_run, source_data
@@ -351,8 +351,9 @@ class Handler(BaseHTTPRequestHandler):
                              {'id':'target-profile','key':'profile','name':'Contact'}]
                 elif not sid:
                     # Destination space to be created: it has no list yet
-                    # to read, but it will start with the core types.
-                    types = with_builtin_types([])
+                    # to read, but it will start with the core types, and the
+                    # import sets the Tasks, Bookmarks and Contacts apps up.
+                    types = destination_rows([])
                 else:
                     types, notes = Anytwo(STATE['settings']['anytwo_port']).types_with_notes(sid)
                     for note in notes:

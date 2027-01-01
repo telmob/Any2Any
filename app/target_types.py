@@ -149,6 +149,9 @@ UNMIRRORED_TYPES = {'template', 'objecttype', 'object_type', 'relation', 'relati
 # type déjà présent dans l'espace de destination, « page » renonce au type.
 TYPE_MODES = ('same', 'rename', 'existing', 'page')
 
+# Types every Anytwo space has, reachable by their xKey.
+CORE_HANDLES = {'task': 'Task', 'bookmark': 'Bookmark', 'profile': 'Profile', 'page': 'Page'}
+
 
 def decisions_from(mappings) -> dict:
     """Les décisions de l'écran, indexées par clé de type source.
@@ -169,7 +172,8 @@ def decisions_from(mappings) -> dict:
         table[key] = {'mode': mode if mode in TYPE_MODES else 'same',
                       'name': str(row.get('type_name') or '').strip(),
                       'target_id': str(row.get('type_id') or '').strip(),
-                      'target_name': str(row.get('type_target_name') or '').strip()}
+                      'target_name': str(row.get('type_target_name') or '').strip(),
+                      'collection_xkey': str(row.get('collection_xkey') or '').strip()}
     return table
 
 
@@ -372,6 +376,11 @@ class TypeMirror:
                 found = index.get(handle)
                 if found and found.get('id'):
                     return found
+        # A core handle (Task, Bookmark, Profile, Page) resolves by its xKey
+        # on every build, even when the list did not show the type.
+        handle = str(choice.get('target_id') or '').casefold()
+        if handle in CORE_HANDLES:
+            return {'id': handle, 'xkey': handle, 'name': CORE_HANDLES[handle]}
         return None
 
     def ensure(self, key, name='', *, layout='', emoji=''):
