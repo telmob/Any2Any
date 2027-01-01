@@ -383,23 +383,26 @@ class Anytype:
 SYSTEM_TARGET_TYPES = {'template', 'dataview', 'objecttype', 'object_type', 'relation',
                        'relationoption', 'space', 'spaceview', 'spaceindex', 'miniapp',
                        'bin', 'chat', 'chatderived', 'participant', 'date', 'dashboard',
-                       'collection', 'type', 'file', 'image', 'video', 'audio', 'pdf'}
+                       'collection', 'type', 'file', 'image', 'video', 'audio', 'pdf',
+                       # "No type: import as a page" already offers the page.
+                       'page', 'any'}
 
-# Les types que tout espace Anytwo porte avant qu'on y crée quoi que ce soit.
-# L'écran les propose toujours : un espace à créer n'a aucune liste à lire, et
-# un espace existant les a de toute façon. L'identifiant vaut le xKey, que le
-# miroir résout aussi bien que l'identifiant d'un type listé.
-BUILTIN_TARGET_TYPES = (('task', 'Task'), ('bookmark', 'Bookmark'), ('profile', 'Profile'),
-                        ('note', 'Note'))
+# The core types every Anytwo space carries before anything is created in it.
+# The screen always offers them: a space still to be created has no list to
+# read, and an existing space has them anyway. The handle is the xKey, which
+# the mirror resolves as well as the id of a listed type. Note is not one of
+# them: a space only has a Note type when something created it, so it is
+# offered only when the space lists it.
+BUILTIN_TARGET_TYPES = (('task', 'Task'), ('bookmark', 'Bookmark'), ('profile', 'Profile'))
 
 
 def with_builtin_types(rows):
-    """Les types du noyau, ajoutés à ceux que l'espace a listés lui-même.
+    """The core types, added to the ones the space listed itself.
 
-    Une ligne réelle gagne toujours : elle porte l'identifiant et le nom que
-    l'espace donne au type, y compris renommé. Les autres sont des poignées
-    connues, que la destination résout au moment de l'import — et si elle ne
-    les a pas, le rapport le dit et le type de la source est recréé.
+    A real row always wins: it carries the id and the name the space gives
+    the type, renamed or not. The others are known handles that the
+    destination resolves at import time; if it lacks one, the report says so
+    and the source type is recreated.
     """
     known = {str(row.get('key') or '').casefold() for row in rows}
     known.update(str(row.get('name') or '').casefold() for row in rows)
@@ -412,44 +415,67 @@ def with_builtin_types(rows):
 # named "Contacts" with no xKey, which is why it never reached the list. A
 # contact is a Profile filed under the app's "contact" collection, or under
 # one of its children ("person", "organization"), whose membership rolls up
-# to "contact". Those are the destinations offered here.
-CONTACT_COLLECTIONS = (('person', 1), ('organization', 2), ('contact', 0))
+# to "contact". Those are the destinations offered here. The xKeys below are
+# the ones the app installs; a collection whose default type is profile is
+# recognised too, whatever its xKey.
+CONTACT_COLLECTIONS = (('contact', 0), ('person', 1), ('organization', 2))
+CONTACT_XKEY_ALIASES = {'contact': 'contact', 'contacts': 'contact',
+                        'person': 'person', 'people': 'person', 'persons': 'person',
+                        'organization': 'organization', 'organizations': 'organization',
+                        'organisation': 'organization', 'organisations': 'organization'}
 
 
-def contact_destinations(port, space_id, types):
-    """Contacts app destinations for the type screen, or [] when absent.
+def _collection_default_type(row):
+    meta = row.get('meta')
+    if isinstance(meta, dict):
+        return str(meta.get('defaultType') or meta.get('default_type') or '').casefold()
+    return str(row.get('defaultType') or row.get('default_type') or '').casefold()
 
-    Each row adopts the space's Profile type and files the objects into the
-    app's collection, so they show up in the Contacts directory. A space
-    without the app, or a collection list that cannot be read, gives [].
+
+def contact_lookup(port, space_id, types):
+    """Contacts app destinations and, when there are none, the reason why.
+
+    Returns (rows, reason). rows is [] when the space has no Contacts app;
+    reason then says which step found nothing, so the screen can say it
+    instead of silently dropping the app.
     """
     profile = next((row for row in types if str(row.get('key') or '').casefold() == 'profile'), None)
     if not profile:
-        return []
+        # The Profile type is a core type: the mirror resolves its xKey.
+        profile = {'id': 'profile', 'key': 'profile', 'name': 'Profile'}
     sid = urllib.parse.quote(space_id, safe='')
     try:
-        rows = unwrap_list(local_get(port, f'/v1/spaces/{sid}/collections', timeout=8), 'collections')
-    except (APIError, OSError, ValueError):
-        return []
+        rows = unwrap_list(local_get(port, f'/v1/spaces/{sid}/collections', timeout=15), 'collections')
+    except (APIError, OSError, ValueError) as exc:
+        return [], f'Contacts app: the collections of this space could not be read ({exc}).'
     found = {}
     for row in rows:
-        xkey = str(row.get('xKey') or row.get('x_key') or '').casefold()
-        if xkey in dict(CONTACT_COLLECTIONS) and item_id(row):
-            found[xkey] = {'id': str(item_id(row)), 'name': item_name(row) or xkey}
-    if 'contact' not in found:
-        return []
-    directory = found['contact']['name']
-    result = []
-    for xkey, _order in sorted(CONTACT_COLLECTIONS, key=lambda pair: pair[1]):
-        if xkey not in found:
+        if not item_id(row) or row.get('hidden'):
             continue
-        collection = found[xkey]
-        label = directory if xkey == 'contact' else directory + ' · ' + collection['name']
-        result.append({'id': profile['id'], 'value': 'contacts:' + xkey, 'key': 'profile',
-                       'name': label, 'type_name': profile.get('name') or 'Profile',
+        xkey = str(row.get('xKey') or row.get('x_key') or row.get('key') or '').casefold()
+        role = CONTACT_XKEY_ALIASES.get(xkey)
+        if role is None and _collection_default_type(row) == 'profile' and not row.get('parentId'):
+            role = 'contact'
+        if role and role not in found:
+            found[role] = {'id': str(item_id(row)), 'name': item_name(row) or role.title()}
+    if not found:
+        return [], ('Contacts app: this space has no Contacts collection. '
+                    'Add the Contacts app to the space in Anytwo, then reload the list.')
+    result = []
+    for role, _order in sorted(CONTACT_COLLECTIONS, key=lambda pair: pair[1]):
+        if role not in found:
+            continue
+        collection = found[role]
+        result.append({'id': profile['id'], 'value': 'contacts:' + role, 'key': 'profile',
+                       'name': collection['name'], 'type_name': profile.get('name') or 'Profile',
                        'app': 'contacts', 'collection_id': collection['id'],
                        'collection_name': collection['name']})
-    return result
+    return result, ''
+
+
+def contact_destinations(port, space_id, types):
+    """Contacts app destinations for the type screen, or [] when absent."""
+    return contact_lookup(port, space_id, types)[0]
 
 
 @dataclass
@@ -466,25 +492,30 @@ class Anytwo:
                            and item_name(x).strip().casefold() != 'bao'])
 
     def types(self, space_id):
-        """Les types que cet espace propose déjà, pour y faire atterrir un type source.
+        """The types this space already offers, for a source type to land in.
 
-        Ce sont les types que le client montre derrière son bouton de
-        création : ni les objets système, ni les types cachés. S'y ajoutent
-        les types du noyau — Task, Bookmark, Profile, Note — que tout espace
-        porte. La liste sert à l'écran de correspondance, où l'utilisateur dit
-        si sa « Tarefa » devient la Task d'Anytwo ou un type neuf.
+        These are the types the client shows behind its create button: no
+        system objects, no hidden types. The core types (Task, Bookmark,
+        Profile) are added, since every space carries them, and so are the
+        Contacts app collections when the space has the app.
         """
+        return self.types_with_notes(space_id)[0]
+
+    def types_with_notes(self, space_id):
+        """types(), plus the notes the screen shows under the list."""
         sid = urllib.parse.quote(space_id, safe='')
-        rows = unwrap_list(local_get(self.port, f'/v1/spaces/{sid}/types', timeout=8), 'types')
+        rows = unwrap_list(local_get(self.port, f'/v1/spaces/{sid}/types', timeout=15), 'types')
         result = []
         for x in rows:
             identifier = str(item_id(x) or '')
             xkey = str(x.get('xKey') or x.get('x_key') or x.get('key') or '')
-            if not identifier or x.get('hidden') or xkey.lower() in SYSTEM_TARGET_TYPES:
+            if not identifier or x.get('hidden') or x.get('builtIn') is True \
+                    or xkey.lower() in SYSTEM_TARGET_TYPES:
                 continue
             result.append({'id': identifier, 'key': xkey, 'name': item_name(x) or xkey})
         rows = sort_named(with_builtin_types(result))
-        return rows + contact_destinations(self.port, space_id, rows)
+        contacts, reason = contact_lookup(self.port, space_id, rows)
+        return rows + contacts, ([reason] if reason else [])
 
     def collections(self, space_id):
         sid = urllib.parse.quote(space_id, safe='')

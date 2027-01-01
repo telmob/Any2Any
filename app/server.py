@@ -344,6 +344,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/types':
                 qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 sid = qs.get('space_id', [''])[0]
+                notes = []
                 if STATE['demo']:
                     types = [{'id':'target-task','key':'task','name':'Task'},
                              {'id':'target-bookmark','key':'bookmark','name':'Bookmark'},
@@ -353,8 +354,10 @@ class Handler(BaseHTTPRequestHandler):
                     # to read, but it will start with the core types.
                     types = with_builtin_types([])
                 else:
-                    types = Anytwo(STATE['settings']['anytwo_port']).types(sid)
-                return self.response({'types':types})
+                    types, notes = Anytwo(STATE['settings']['anytwo_port']).types_with_notes(sid)
+                    for note in notes:
+                        print(note, flush=True)
+                return self.response({'types':types, 'notes':notes})
             if path == '/api/report/latest':
                 if STATE.get('latest_report') is None:
                     return self.response({'error':'No report available.'},404)

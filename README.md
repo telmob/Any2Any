@@ -13,7 +13,7 @@
 - **Map every Anytype type**: each source type gets its own row, even when several types share the same layout (for example *Goal* and *Task*, both *Action*). For each one you choose to:
   - create a new Anytwo type with the same name,
   - create a new type with another name,
-  - use an existing Anytwo type, including the built-in ones (Task, Bookmark, Page, Profile…) and the collections of the **Contacts** app,
+  - use an existing Anytwo type, including the built-in ones (Task, Bookmark, Profile) and the collections of the **Contacts** app (Contacts, People, Organisations),
   - or import its objects as plain pages.
 - **Create a collection per type** (optional checkbox on each row): the collection takes the name of the destination type.
 - **Templates first**: templates are created before any object. An Anytype template is reproduced; a type without one gets a blank template named after the destination type. Imported objects are linked to their type's template, and properties the template lacks are added to the object only.

@@ -356,7 +356,7 @@ function renderTarget({skipCollectionRefresh=false}={}){
   const match=S.targetSpaces.find(x=>x.name.toLocaleLowerCase()===src.name.toLocaleLowerCase());
   select.append(selectOption('__create_same__',`Create the space “${src.name}”`));
   select.append(selectOption('__create_custom__','Create a new space…'));
-  S.targetSpaces.forEach(x=>select.append(selectOption('existing:'+x.id,'Espace existant · '+x.name)));
+  S.targetSpaces.forEach(x=>select.append(selectOption('existing:'+x.id,'Existing space · '+x.name)));
   select.value=match?'existing:'+match.id:'__create_same__';
   $('custom-space').value=src.name;
   hidden('import-into-collection-wrapper',S.selection.kind!=='objects'||requiredForObjects);
@@ -381,7 +381,7 @@ async function refreshCollections(){
       const resp=await request('/api/collections?space_id='+encodeURIComponent(id));
       if($('destination-space').value!==value)return;
       S.targetCollections=resp.collections;
-      resp.collections.forEach(c=>col.append(selectOption('existing:'+c.id,'Collection existante · '+c.name)));
+      resp.collections.forEach(c=>col.append(selectOption('existing:'+c.id,'Existing collection · '+c.name)));
     }catch(e){toast('Unable to read Anytwo collections: '+e.message);}
   }
   col.value='__create__';updateCollectionDestination();renderTypeMappings();
@@ -392,12 +392,13 @@ async function refreshTypes(){
   // will be born with the core types: the server provides them without a space.
   const value=$('destination-space').value,isNew=!value.startsWith('existing:');
   const id=isNew?'':value.slice('existing:'.length);
-  S.targetTypes=[];
+  S.targetTypes=[];S.targetTypeNotes=[];
   try{
     const resp=await request('/api/types?space_id='+encodeURIComponent(id));
     if($('destination-space').value!==value)return;
     S.targetTypes=resp.types||[];
-  }catch(e){toast('Unable to read Anytwo types: '+e.message);}
+    S.targetTypeNotes=resp.notes||[];
+  }catch(e){S.targetTypeNotes=['Unable to read Anytwo types: '+e.message];toast(S.targetTypeNotes[0]);}
   renderTypeDecisions();
 }
 function saveTypeDecisions(){
@@ -426,6 +427,11 @@ function renderTypeDecisions(){
     note.textContent='Destination space to be created: only Anytwo core types can be offered, since the space does not exist yet. A type created under a name the space already has is reused instead of duplicated.';
     panel.append(note);
   }
+  // Why an expected destination is missing (the Contacts app, typically):
+  // said on the screen rather than dropped in silence.
+  if(types.length)for(const text of (S.targetTypeNotes||[])){
+    const note=document.createElement('p');note.className='field-hint';note.textContent=text;panel.append(note);
+  }
   for(const t of types){
     const row=document.createElement('div');row.className='type-decision';row.dataset.key=t.key;
     const header=document.createElement('div');header.className='type-map-head';
@@ -440,8 +446,8 @@ function renderTypeDecisions(){
     // A Contacts app row shares the Profile id with the Profile row itself:
     // its own value keeps the two apart in the menu.
     S.targetTypes.forEach(x=>select.append(selectOption('existing:'+(x.value||x.id),
-      x.app==='contacts'?'Contacts app · '+x.name+' (Profile)'
-      :x.builtin?'Type Anytwo · '+x.name+' (type du noyau)':'Type Anytwo existant · '+x.name)));
+      x.app==='contacts'?'Contacts app · '+x.name
+      :x.builtin?'Anytwo core type · '+x.name:'Existing Anytwo type · '+x.name)));
     select.append(selectOption('page','No type: import as a page'));
     const saved=S.typePrefs[t.key];
     select.value=saved&&[...select.options].some(x=>x.value===saved.choice)?saved.choice:'same';
@@ -492,7 +498,7 @@ function renderTypeMappings(){
     const select=document.createElement('select');select.className='type-map-select';
     if(!t.requires_collection)select.append(selectOption('none','No collection (no properties identified)'));
     select.append(selectOption('__create__','Create a new collection'));
-    S.targetCollections.forEach(c=>select.append(selectOption('existing:'+c.id,'Collection existante · '+c.name)));
+    S.targetCollections.forEach(c=>select.append(selectOption('existing:'+c.id,'Existing collection · '+c.name)));
     const saved=S.mappingPrefs[t.key];
     select.value=saved&&[...select.options].some(x=>x.value===saved.choice)?saved.choice:(t.generic&&!t.requires_collection?'none':'__create__');
     if(t.requires_collection){

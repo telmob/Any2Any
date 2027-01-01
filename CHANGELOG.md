@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.1 — 2027-01-01 — Contacts app in the type list
+
+- **Contacts app in the type list.** The Contacts app's collections (Contacts, People, Organisations, or whatever the space calls them) are offered as destinations, labelled “Contacts app · <collection>”. Detection no longer depends on the Profile type being listed, and also recognises a collection whose default type is Profile.
+- **The screen says why when Contacts is missing.** If the destination space has no Contacts app, or its collections cannot be read, a line under the type list says so instead of dropping the option in silence.
+- **Note is no longer offered as a core type.** It appears only when the destination space actually has a Note type. Task, Bookmark and Profile remain.
+- **No system rows.** Built-in system entries such as “Any” and “Page” no longer show up as destination types; “No type: import as a page” already covers pages.
+- Leftover French labels in the destination menus are now English.
+
 ## 0.12.0 — 2027-01-01 — Anytype only, English only, type mapping
 
 - **Anytype only.** Anytype is the only source, and the app no longer asks for one at startup. The Data Source, Import Mode and Additional Options sections are gone from the page; import is always Simple, with every fidelity option on except native bookmarks.
