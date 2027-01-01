@@ -385,6 +385,28 @@ SYSTEM_TARGET_TYPES = {'template', 'dataview', 'objecttype', 'object_type', 'rel
                        'bin', 'chat', 'chatderived', 'participant', 'date', 'dashboard',
                        'collection', 'type', 'file', 'image', 'video', 'audio', 'pdf'}
 
+# Les types que tout espace Anytwo porte avant qu'on y crée quoi que ce soit.
+# L'écran les propose toujours : un espace à créer n'a aucune liste à lire, et
+# un espace existant les a de toute façon. L'identifiant vaut le xKey, que le
+# miroir résout aussi bien que l'identifiant d'un type listé.
+BUILTIN_TARGET_TYPES = (('task', 'Task'), ('bookmark', 'Bookmark'), ('profile', 'Profile'),
+                        ('note', 'Note'))
+
+
+def with_builtin_types(rows):
+    """Les types du noyau, ajoutés à ceux que l'espace a listés lui-même.
+
+    Une ligne réelle gagne toujours : elle porte l'identifiant et le nom que
+    l'espace donne au type, y compris renommé. Les autres sont des poignées
+    connues, que la destination résout au moment de l'import — et si elle ne
+    les a pas, le rapport le dit et le type de la source est recréé.
+    """
+    known = {str(row.get('key') or '').casefold() for row in rows}
+    known.update(str(row.get('name') or '').casefold() for row in rows)
+    return list(rows) + [{'id': key, 'key': key, 'name': name, 'builtin': True}
+                         for key, name in BUILTIN_TARGET_TYPES
+                         if key not in known and name.casefold() not in known]
+
 
 @dataclass
 class Anytwo:
@@ -403,9 +425,10 @@ class Anytwo:
         """Les types que cet espace propose déjà, pour y faire atterrir un type source.
 
         Ce sont les types que le client montre derrière son bouton de
-        création : ni les objets système, ni les types cachés. La liste sert
-        à l'écran de correspondance, où l'utilisateur dit si sa « Tarefa »
-        devient la Task d'Anytwo ou un type neuf.
+        création : ni les objets système, ni les types cachés. S'y ajoutent
+        les types du noyau — Task, Bookmark, Profile, Note — que tout espace
+        porte. La liste sert à l'écran de correspondance, où l'utilisateur dit
+        si sa « Tarefa » devient la Task d'Anytwo ou un type neuf.
         """
         sid = urllib.parse.quote(space_id, safe='')
         rows = unwrap_list(local_get(self.port, f'/v1/spaces/{sid}/types', timeout=8), 'types')
@@ -416,7 +439,7 @@ class Anytwo:
             if not identifier or x.get('hidden') or xkey.lower() in SYSTEM_TARGET_TYPES:
                 continue
             result.append({'id': identifier, 'key': xkey, 'name': item_name(x) or xkey})
-        return sort_named(result)
+        return sort_named(with_builtin_types(result))
 
     def collections(self, space_id):
         sid = urllib.parse.quote(space_id, safe='')

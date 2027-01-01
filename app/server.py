@@ -14,7 +14,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from app_version import VERSION
-from api_clients import Anytype, Anytwo, APIError, discover_anytwo_port, probe_anytwo, candidate_anytwo_ports
+from api_clients import (Anytype, Anytwo, APIError, discover_anytwo_port, probe_anytwo,
+                         candidate_anytwo_ports, with_builtin_types)
 from logic import build_inventory, summary_inventory, simulate
 from migration import Engine
 from import_journal import ImportJournal, journal_files, purge, last_run, source_data
@@ -348,7 +349,9 @@ class Handler(BaseHTTPRequestHandler):
                              {'id':'target-bookmark','key':'bookmark','name':'Bookmark'},
                              {'id':'target-profile','key':'profile','name':'Contact'}]
                 elif not sid:
-                    types = []
+                    # Espace de destination à créer : il n'a encore aucune liste
+                    # à lire, mais il naîtra avec les types du noyau.
+                    types = with_builtin_types([])
                 else:
                     types = Anytwo(STATE['settings']['anytwo_port']).types(sid)
                 return self.response({'types':types})
