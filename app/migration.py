@@ -523,6 +523,27 @@ def discover_documents(source, sid, inv, selected, reasons, follow, view_sources
     return entries, docs, problems
 
 
+def block_file_id(block):
+    """The file object a file block points at, in every spelling Anytype uses.
+
+    Some builds answer `object_id`, others `target_object_id`, others nest
+    the file under `file`. Reading only the first spelling left the block
+    without an id: the body said "file not imported" and the file itself
+    turned up later on the page of files without an object.
+    """
+    nested = block.get('file') if isinstance(block.get('file'), dict) else {}
+    for source in (block, nested):
+        for field in ('object_id', 'objectId', 'target_object_id', 'targetObjectId', 'hash'):
+            value = source.get(field)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ''
+
+
+# Source properties that name the object a file was added to.
+FILE_OWNER_PROPERTIES = ('backlinks', 'created_in_context', 'createdInContext')
+
+
 def reference_link(ref, mapping, target_sid, names):
     if ref not in mapping:
         return None
@@ -582,7 +603,7 @@ def _nested_fragment(blocks, mapping=None, sid=None, names=None, issues=None,
         elif kind=='code':
             pieces.append('<pre><code>'+html.escape(str(block.get('text') or ''))+'</code></pre>')
         elif kind in FILE_TYPES:
-            fid=str(block.get('object_id') or block.get('hash') or '')
+            fid=block_file_id(block)
             name=str(block.get('name') or kind)
             if files_allowed and file_import and fid:
                 try:
@@ -941,7 +962,7 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
         elif typ in ('video','bookmark') and rich_mode and youtube_markdown(block.get('url') or ''):
             lines.append(youtube_markdown(block['url'],str(block.get('id') or i),page_text('label.youtube')))
         elif typ in FILE_TYPES:
-            fid = str(block.get('object_id') or block.get('hash') or '')
+            fid = block_file_id(block)
             name = str(block.get('name') or (typ+' '+fid[:10]))
             if fid and files_allowed:
                 try:
@@ -1396,6 +1417,59 @@ class Engine(ResumeSupport):
             return True
         return bool(self.journal.get('files', fid)) if self.journal else False
 
+    def file_owner(self, fid):
+        """The imported object this source file belongs to, or None.
+
+        Anytype records, on the file object itself, which objects link to it
+        (`backlinks`) and in which object it was uploaded. The first one that
+        was imported as an ordinary object is the owner.
+        """
+        try:
+            detail = self.source.object_detail(self.sid, fid)
+        except (APIError, AttributeError, ValueError, TypeError):
+            return None
+        props = detail.get('properties') if isinstance(detail, dict) else None
+        if not isinstance(props, dict):
+            return None
+        rows = getattr(self.templates, 'rows', {}) or {}
+        for field in FILE_OWNER_PROPERTIES:
+            values = props.get(field)
+            values = values if isinstance(values, list) else [values]
+            for value in values:
+                if isinstance(value, dict):
+                    value = value.get('id') or value.get('object_id')
+                if (isinstance(value, str) and value in self.mapping and value in self.results
+                        and value not in rows and value not in self.collection_documents
+                        and self.results[value].get('target_id')):
+                    return value
+        return None
+
+    def reattach_file(self, row):
+        """Put a file the sweep found back into the object that owns it."""
+        if not self.plan.get('files') or self.files_degraded:
+            return False
+        fid = row['id']
+        owner = self.file_owner(fid)
+        if not owner:
+            return False
+        result = self.results[owner]
+        try:
+            uri = self.add_file(owner, fid, row.get('name') or '', None)
+        except (FileUnavailable, APIError) as exc:
+            result['issues'].add('File not recovered: ' + str(row.get('name') or fid)[:80])
+            return False
+        label = getattr(uri, 'name', '') or row.get('name') or fid
+        markup = (image_markdown(uri, label) if str(getattr(uri, 'mime', '')).startswith('image/')
+                  else file_html(uri, label))
+        try:
+            append_markdown(self.target, self.dest_sid, result['target_id'], markup)
+        except APIError as exc:
+            result['issues'].add('File attached but not shown in the body: ' + str(exc))
+        self.report.setdefault('reattached_files', []).append(
+            {'source_id': fid, 'name': label, 'object_id': owner,
+             'target_id': str(uri).rsplit('/', 1)[-1]})
+        return True
+
     def import_orphan_files(self):
         """Bring down the source files that no imported object points at.
 
@@ -1424,6 +1498,9 @@ class Engine(ResumeSupport):
             return []
         self.report['orphan_files_announced'] = len(rows)
         pending = [row for row in rows if row.get('id') and not self.file_transferred(row['id'])]
+        # A file that an imported object points at is not an orphan: it goes
+        # into that object, and only the rest reaches the page of its own.
+        pending = [row for row in pending if not self.reattach_file(row)]
         self.report['orphan_files_pending'] = len(pending)
         if not pending or not self.plan.get('orphan_files', True):
             # With the option off the count is still reported: the dry run and
@@ -2322,7 +2399,16 @@ class Engine(ResumeSupport):
             for member_id in source_ids:
                 if member_id in member_cols:member_cols[member_id].append(cid)
         # First pass: all pages and their collection memberships (no relations yet).
-        for oid, obj in sorted(entries.items(), key=lambda item:item[0] in self.templates.rows):
+        # Les templates naissent AVANT les objets : le type a déjà son modèle
+        # (source ou vierge) et son défaut quand le premier objet est créé.
+        templates_ready=False
+        for oid, obj in sorted(entries.items(), key=lambda item:item[0] not in self.templates.rows):
+            if not templates_ready and oid not in self.templates.rows:
+                templates_ready=True
+                early=self.templates.mint_early(entries, docs)
+                if early:
+                    yield self.emit('message',message=f'Blank templates created before the import for {len(early)} type(s) without a source template.')
+                self.templates.type_defaults_early()
             self.results[oid]={'name':obj['name'],'source_id':oid,'target_id':None,
                                'reason':reasons.get(oid,['Lié indirectement à la sélection']),
                                'issues':set(), 'errors':[], 'status':'pending'}
@@ -2603,6 +2689,7 @@ class Engine(ResumeSupport):
                         'form':deepcopy(actual_form),'value':deepcopy(converted)}
                 except (APIError,KeyError,ValueError,TypeError) as exc:
                     r['errors'].append(f'Propriété « {name} » : {exc}')
+        self.templates.attach_scopes(entries)
         self.templates.mirror_values()
         minted = self.templates.mint_missing(entries, docs)
         if minted:

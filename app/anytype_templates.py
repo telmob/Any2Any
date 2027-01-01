@@ -1,7 +1,7 @@
 """Read Anytype templates and attach native Anytwo templates to imported owners."""
 from copy import deepcopy
 
-from anytwo_backend import (APIError, list_columns, set_column_value,
+from anytwo_backend import (APIError, add_membership, list_columns, set_column_value,
                             set_default_template, set_type_default_template)
 from source_views import source_value, MISSING
 
@@ -234,8 +234,121 @@ class Templates:
             self.rows[source_id] = {'id': source_id, 'template_for': key, 'minted': True}
             minted.append({'template_for': key, 'name': name, 'target_id': target,
                            'collections': list(scopes)})
-        self.minted = minted
+        self.minted = list(self.minted) + minted
         return minted
+
+    def mint_early(self, entries, docs):
+        """Blank templates for mirrored types, before any object is created.
+
+        Only a type the destination really has can host a template without a
+        collection, so a type that falls back to a page waits for
+        `mint_missing`, after the first pass, as before. The collections the
+        template belongs to are added by `attach_scopes` once known.
+        """
+        engine = self.engine
+        plan = getattr(engine, 'plan', None) or {}
+        if not plan.get('blank_templates', True):
+            return []
+        from anytwo_backend import create_template
+        covered = {row['template_for'] for row in self.rows.values()}
+        wanted = set()
+        for oid, item in entries.items():
+            if oid in self.rows or oid in getattr(engine, 'collection_documents', {}):
+                continue
+            if is_template(docs.get(oid) or {}):
+                continue
+            key = self.type_key(item.get('type') or 'page')
+            if key not in covered and key not in UNTEMPLATED_TYPES:
+                wanted.add(key)
+        minted = []
+        for key in sorted(wanted):
+            name = str(engine.type_names.get(key) or key)
+            type_key = mirrored_type(engine, key, name)
+            row = mirrored_row(engine, key)
+            if type_key == 'page' or row.get('adopted'):
+                continue
+            name = str(row.get('name') or name)
+            source_id = 'any2any:blank-template:' + key
+            notes = []
+            try:
+                target = engine.create_once(
+                    'objects', source_id,
+                    lambda: create_template(engine.target, engine.dest_sid, name, [],
+                                            type_key=type_key, issues=notes),
+                    request=engine.page_creation_request(name, [], template=True,
+                                                         type_key=type_key))
+            except (APIError, TypeError, ValueError, KeyError) as exc:
+                self.warnings.add('Blank template not created: ' + str(exc))
+                continue
+            self.warnings.update(notes)
+            engine.mapping[source_id] = target
+            engine.memberships[source_id] = set()
+            self.rows[source_id] = {'id': source_id, 'template_for': key, 'minted': True,
+                                    'early': True}
+            minted.append({'template_for': key, 'name': name, 'target_id': target,
+                           'collections': []})
+        self.minted = list(self.minted) + minted
+        return minted
+
+    def type_defaults_early(self):
+        """Make each mirrored type open on its template before objects exist."""
+        engine = self.engine
+        by_type = {}
+        for oid, row in self.rows.items():
+            if oid in engine.mapping:
+                by_type.setdefault(row['template_for'], []).append(oid)
+        for key, oids in sorted(by_type.items()):
+            handle = mirrored_handle(engine, key)
+            if not handle:
+                continue
+            chosen = [oid for oid in oids if self.rows[oid].get('default')] or oids
+            if len(chosen) != 1:
+                continue
+            try:
+                set_type_default_template(engine.target, engine.dest_sid, handle,
+                                          engine.mapping[chosen[0]])
+            except (APIError, TypeError, ValueError, KeyError) as exc:
+                self.warnings.add('Default template of type "' + str(key)
+                                  + '" not applied before the import: ' + str(exc))
+
+    def template_of(self, key):
+        """The destination template an object of this source type follows."""
+        engine = self.engine
+        oids = [oid for oid, row in self.rows.items()
+                if row['template_for'] == key and oid in engine.mapping]
+        chosen = [oid for oid in oids if self.rows[oid].get('default')] or oids
+        return chosen[0] if len(chosen) == 1 else None
+
+    def attach_scopes(self, entries):
+        """File each template where the objects of its type were filed.
+
+        Templates are created first, when no object has collections yet; the
+        collections are known only after the first pass.
+        """
+        engine = self.engine
+        for oid, row in self.rows.items():
+            target = engine.mapping.get(oid)
+            if not target:
+                continue
+            if row.get('minted'):
+                wanted = []
+                for other, item in entries.items():
+                    if other in self.rows or self.type_key(item.get('type')) != row['template_for']:
+                        continue
+                    for cid in sorted(engine.memberships.get(other, set())):
+                        if cid and cid not in wanted:
+                            wanted.append(cid)
+            else:
+                wanted = self.scopes(oid, entries)
+            owned = engine.memberships.setdefault(oid, set())
+            for cid in wanted:
+                if cid in owned:
+                    continue
+                try:
+                    add_membership(engine.target, engine.dest_sid, target, cid)
+                    owned.add(cid)
+                except APIError as exc:
+                    self.warnings.add('Template not filed in its collection: ' + str(exc))
 
     def seed_blank_properties(self):
         """Give an imported template every column of the collections it belongs to.
@@ -350,10 +463,13 @@ class Templates:
             if oid in self.rows or oid not in engine.mapping:
                 continue
             ref = source_value(doc, 'source_object')
-            if ref is MISSING:
-                continue
-            refs = ref if isinstance(ref, list) else [ref]
+            refs = [] if ref is MISSING else (ref if isinstance(ref, list) else [ref])
             templates = [value for value in refs if value in self.rows and value in engine.mapping]
+            if not templates:
+                # No recorded lineage: the object follows its type's template,
+                # the one the creation button would have used.
+                fallback = self.template_of(self.type_key((entries.get(oid) or {}).get('type')))
+                templates = [fallback] if fallback else []
             if len(templates) == 1:
                 try:
                     self.write_value(engine.target, engine.dest_sid, engine.mapping[oid], 'any', 'template',
