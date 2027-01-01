@@ -170,6 +170,24 @@ class BlankTemplateTests(unittest.TestCase):
         _, minted, _ = self.mint(engine, entries={'picture': {'id': 'picture', 'type': 'image'}})
         self.assertEqual(minted, [])
 
+    def test_a_minted_template_follows_the_name_the_type_is_born_with(self):
+        # L'écran a pu renommer le type : un template au nom de la source
+        # mentirait sur le bouton de création.
+        engine = self.engine()
+        engine.mirror_row = lambda key: {'id': 't-cible', 'name': 'Cible', 'adopted': False}
+        _, minted, create = self.mint(engine)
+        self.assertEqual(create.call_args.args[2], 'Cible')
+        self.assertEqual(minted[0]['name'], 'Cible')
+
+    def test_a_type_the_space_already_had_keeps_its_own_templates(self):
+        engine = self.engine()
+        engine.memberships = {'note-1': set()}
+        engine.mirror_type = lambda key, name='', **kw: 't-task'
+        engine.mirror_row = lambda key: {'id': 't-task', 'name': 'Task', 'adopted': True}
+        _, minted, create = self.mint(engine)
+        create.assert_not_called()
+        self.assertEqual(minted, [])
+
     def test_the_option_can_be_turned_off(self):
         engine = self.engine()
         engine.plan = {'blank_templates': False}
