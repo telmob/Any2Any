@@ -2889,6 +2889,10 @@
     "Importer les bookmarks en favoris natifs": ["Import the bookmarks as native bookmarks", "Lesezeichen als native Lesezeichen importieren"],
     "Le bookmark naît avec le type Favori, son URL et son favicon, au lieu d’une page portant un lien": ["The bookmark is born with the Bookmark type, its URL and its favicon, instead of a page carrying a link", "Das Lesezeichen entsteht mit dem Typ Lesezeichen, seiner URL und seinem Favicon statt als Seite mit einem Link"]
   });
+  // The title an Anytype Note keeps in its first block, lifted back out.
+  Object.assign(templates, {
+    "Titres repris du premier bloc : {} objet(s) sans nom à la source.": ["Titles lifted from the first block: {} object(s) without a name at the source.", "Titel aus dem ersten Block übernommen: {} Objekt(e) ohne Namen in der Quelle."]
+  });
   const templateRules=Object.entries(templates).map(([fr,pair])=>({
     rx:new RegExp('^'+fr.split('{}').map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('([\\s\\S]*?)')+'$'),
     en:pair[0],de:pair[1]}));

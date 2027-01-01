@@ -741,6 +741,65 @@ def clean_template_hints(blocks, issues):
     return cleaned
 
 
+# An Anytype object with the Note layout carries no title of its own: the
+# client shows the first block of the body as its name. Imported as is, the
+# object lands nameless — 141 objects called "(Sans titre)" in the January
+# 2027 test import — and the title stays duplicated in the body. The title is
+# lifted back out, exactly where the source reads it.
+TITLE_BLOCKS = {'paragraph', 'heading_1', 'heading_2', 'heading_3', 'quote',
+                'bulleted_list_item', 'numbered_list_item'}
+# Names the source itself hands over when the object has none, in the
+# languages the list endpoint can answer in.
+UNTITLED_NAMES = {'', '(sans titre)', 'sans titre', '(untitled)', 'untitled',
+                  '(ohne titel)', 'ohne titel', '(sem titulo)', 'sem titulo'}
+# A title longer than this is a paragraph, not a name: it stays in the body.
+TITLE_MAX = 120
+INLINE_MARKS = re.compile(r'\*\*|~~|`|__')
+
+
+def untitled(name) -> bool:
+    """True when the name is the placeholder a source without one returns."""
+    text = unicodedata.normalize('NFKD', str(name or '')).encode('ascii', 'ignore').decode()
+    return text.strip().casefold() in UNTITLED_NAMES
+
+
+def plain_title(text: str) -> str:
+    """The text of a block as a name: no markup, no link syntax, one line."""
+    text = re.sub(r'\[([^\]]*)\]\([^)\s]*\)', r'\1', str(text or ''))
+    text = INLINE_MARKS.sub('', text).replace('\u200b', '')
+    return re.sub(r'\s+', ' ', text).strip(' *_#>-').strip()
+
+
+def lifted_title(doc):
+    """(title, body without it) for a nameless object, else (None, body).
+
+    Only a text block at the root of the body can become the name, and only
+    when the whole block fits in one: half a paragraph as a title, with the
+    other half left in the body, would cut text instead of moving it.
+    """
+    blocks = doc.get('blocks')
+    if not isinstance(blocks, list):
+        return None, blocks
+    for index, block in enumerate(blocks):
+        if not isinstance(block, dict) or str(block.get('type') or '') not in TITLE_BLOCKS:
+            return None, blocks
+        text = block.get('text')
+        if not isinstance(text, str):
+            return None, blocks
+        if not plain_title(text):
+            continue            # an empty paragraph is spacing, not the title
+        try:
+            if int(block.get('indent', 0) or 0) > 0:
+                return None, blocks
+        except (TypeError, ValueError):
+            pass
+        title = plain_title(text)
+        if len(title) > TITLE_MAX:
+            return None, blocks
+        return title, blocks[:index] + blocks[index + 1:]
+    return None, blocks
+
+
 def promote_nested_tocs(blocks, issues):
     """Place native TOCs after the enclosing root block without flattening its content."""
     result=[];pending=[]
@@ -1505,6 +1564,36 @@ class Engine(ResumeSupport):
         row=(self.types.rows.get(str(key or '')) if self.types else None) or {}
         return str(row.get('id') or row.get('xkey') or '')
 
+    def lift_titles(self, entries, docs):
+        """Give a nameless source object the title the source displays.
+
+        The Note layout of Anytype has no name field: its first block is the
+        title, and every client shows it as one. Imported untouched, the
+        object arrives as "(Sans titre)" with that line repeated inside the
+        body. Nothing is invented here — the line is moved, not copied, and
+        an object the source really named is never touched.
+        """
+        lifted = []
+        for oid, obj in entries.items():
+            doc = docs.get(oid)
+            if not isinstance(doc, dict) or not untitled(obj.get('name')):
+                continue
+            source_name = (doc.get('properties') or {}).get('name')
+            if isinstance(source_name, str) and source_name.strip():
+                continue
+            title, blocks = lifted_title(doc)
+            if not title:
+                continue
+            doc['blocks'] = blocks
+            obj['name'] = title
+            self.names[oid] = title
+            if oid in self.results:
+                self.results[oid]['name'] = title
+            lifted.append({'source_id': oid, 'name': title})
+        if lifted:
+            self.report['lifted_titles'] = lifted
+        return lifted
+
     def property(self, cid, name, fmt, value, issues, metadata, override=None, source_key=None):
         kind, form = override if override else column_shape(fmt, value, issues)[:2]
         meta=metadata.get(name.casefold(), {})
@@ -1997,7 +2086,10 @@ class Engine(ResumeSupport):
         entries, docs, read_errors = discover_documents(self.source,self.sid,inv,roots,reasons,bool(plan.get('follow_links')) and plan['selection']['kind']!='space',self.source_views, self.check, self.progress, keep_hidden=bool(plan.get('import_archived', True)))
         if not docs and entries: raise APIError('Aucun document source lisible. Aucune écriture effectuée.')
         self.templates.discover(entries, docs, reasons, selected_cols)
+        lifted=self.lift_titles(entries, docs)
         yield self.emit('message',message=f'Lecture de {len(docs)} objets source · {len(read_errors)} avertissement(s).')
+        if lifted:
+            yield self.emit('message',message=f'Titres repris du premier bloc : {len(lifted)} objet(s) sans nom à la source.')
         try: metadata = anytype_property_definitions(self.source,self.sid)
         except APIError as exc:
             metadata={}; yield self.emit('message',message=f'! Métadonnées des propriétés indisponibles : {exc} (conversion prudente)')

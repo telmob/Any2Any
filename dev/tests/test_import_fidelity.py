@@ -16,7 +16,8 @@ from api_clients import (Anytype, APIError, FILE_OBJECT_TYPES, FileUnavailable,
                          clean_items, local_binary)
 from logic import build_inventory, fidelity_notes
 from rich_content import ImportedFile
-from migration import (BIN_COLLECTION, BIN_NOTICE, UNAVAILABLE_FILES_GIVE_UP, Engine,
+from migration import (BIN_COLLECTION, BIN_NOTICE, TITLE_MAX, UNAVAILABLE_FILES_GIVE_UP,
+                       Engine, lifted_title, plain_title, untitled,
                        bookmark_block_ref, bookmark_url, clean_template_hints,
                        discover_documents, icon_file_id, render_blocks,
                        replace_inline_links, select_scope)
@@ -889,3 +890,77 @@ class WindowsLauncherTests(unittest.TestCase):
     def test_the_windows_test_launcher_runs_the_whole_suite(self):
         script = (self.root / 'dev/tools/development/tester.bat').read_text(encoding='utf-8')
         self.assertIn('dev\\run_tests.py', script)
+
+
+class LiftedTitleTests(unittest.TestCase):
+    """An Anytype Note carries no name: its first block IS the title.
+
+    Imported untouched, 141 objects of the January 2027 test import landed
+    as "(Sans titre)" with the title repeated as the first line of the body.
+    """
+
+    def lift(self, blocks, name='(Sans titre)', properties=None):
+        engine = SimpleNamespace(names={}, results={}, report={})
+        entries = {'o1': {'id': 'o1', 'name': name, 'type': 'note'}}
+        docs = {'o1': {'properties': properties or {}, 'blocks': blocks}}
+        lifted = Engine.lift_titles(engine, entries, docs)
+        return engine, entries['o1'], docs['o1'], lifted
+
+    def test_the_first_paragraph_becomes_the_name_and_leaves_the_body(self):
+        engine, entry, doc, lifted = self.lift(
+            [{'type': 'paragraph', 'text': 'Garmin discount code 20%'},
+             {'type': 'paragraph', 'text': 'Valid until March'}])
+        self.assertEqual(entry['name'], 'Garmin discount code 20%')
+        self.assertEqual([block['text'] for block in doc['blocks']], ['Valid until March'])
+        self.assertEqual(engine.names['o1'], 'Garmin discount code 20%')
+        self.assertEqual(lifted, [{'source_id': 'o1', 'name': 'Garmin discount code 20%'}])
+        self.assertEqual(engine.report['lifted_titles'], lifted)
+
+    def test_a_heading_is_lifted_the_same_way(self):
+        _, entry, doc, _ = self.lift([{'type': 'heading_1', 'text': 'Mapping BATNA'}])
+        self.assertEqual(entry['name'], 'Mapping BATNA')
+        self.assertEqual(doc['blocks'], [])
+
+    def test_a_blank_opening_paragraph_is_spacing_and_is_kept(self):
+        _, entry, doc, _ = self.lift([{'type': 'paragraph', 'text': ''},
+                                      {'type': 'paragraph', 'text': 'Titre'}])
+        self.assertEqual(entry['name'], 'Titre')
+        self.assertEqual([block['text'] for block in doc['blocks']], [''])
+
+    def test_markup_and_link_syntax_never_reach_the_name(self):
+        self.assertEqual(plain_title('**Dune** et `Messiah`'), 'Dune et Messiah')
+        self.assertEqual(plain_title('[Pasteis](any://o/s/o1) de nata'), 'Pasteis de nata')
+        self.assertEqual(plain_title('  ligne\n   coupee '), 'ligne coupee')
+
+    def test_a_name_given_by_the_source_is_never_touched(self):
+        _, entry, doc, lifted = self.lift([{'type': 'paragraph', 'text': 'Premier bloc'}],
+                                          name='Note de Telmo')
+        self.assertEqual((entry['name'], lifted), ('Note de Telmo', []))
+        self.assertEqual(len(doc['blocks']), 1)
+
+    def test_a_name_held_by_the_document_wins_over_the_list_placeholder(self):
+        _, entry, doc, lifted = self.lift([{'type': 'paragraph', 'text': 'Premier bloc'}],
+                                          properties={'name': 'Vrai nom'})
+        self.assertEqual((entry['name'], lifted), ('(Sans titre)', []))
+        self.assertEqual(len(doc['blocks']), 1)
+
+    def test_a_paragraph_too_long_to_be_a_name_stays_in_the_body(self):
+        long_text = 'x' * (TITLE_MAX + 1)
+        _, entry, doc, lifted = self.lift([{'type': 'paragraph', 'text': long_text}])
+        self.assertEqual((entry['name'], lifted), ('(Sans titre)', []))
+        self.assertEqual(doc['blocks'][0]['text'], long_text)
+
+    def test_a_body_opening_on_anything_else_is_left_alone(self):
+        for block in ({'type': 'image', 'object_id': 'f1'},
+                      {'type': 'table', 'rows': []},
+                      {'type': 'paragraph', 'text': 'Indente', 'indent': 1}):
+            _, entry, doc, lifted = self.lift([block, {'type': 'paragraph', 'text': 'Titre'}])
+            self.assertEqual((entry['name'], lifted), ('(Sans titre)', []), block['type'])
+            self.assertEqual(len(doc['blocks']), 2)
+
+    def test_the_placeholder_is_recognised_in_every_language_the_source_answers(self):
+        for placeholder in ('', '  ', '(Sans titre)', 'Sans titre', 'Untitled',
+                            '(Untitled)', 'Ohne Titel', '(Sem Título)'):
+            self.assertTrue(untitled(placeholder), placeholder)
+        for real in ('Note', 'Sans titre de propriete', '(Sans titre) 2'):
+            self.assertFalse(untitled(real), real)
