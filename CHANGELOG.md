@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.5 — 2027-01-02 — No property screen, English log, bookmark titles as links
+
+- **The property matching screen is gone.** Its choices are decided by the import, with the default the dialog showed: a destination property is reused when it is the only candidate and nothing else competes for it, and created otherwise.
+- **Every user-facing string is English**, in the log on screen, in the report reasons and in the exported report; the export is named `anytype-to-anytwo-import-report.json`.
+- **A nameless object is `(Untitled)`**, not `(Sans titre)`, which was being written into the destination.
+- **A bookmark whose URL lives only in its title** is imported with that link, so it shows as a card in the Bookmarks app instead of staying invisible.
+- Verified against the destination: 161 of 162 imported bookmarks are listed in the Bookmarks app, templates and import-created collections carry their icons.
+
 ## 0.12.4 — 2027-01-01 — Bookmark URLs, icons on collections and templates
 
 - **Bookmarks keep their URL.** The URL of a native bookmark was written naming the owner by xKey (`bookmark`) and the column by key (`url`), and the destination names both by identifier: every bookmark was refused with `dataset.not_declared` and arrived without a link. Owner and column are now read from the adopted bookmark type.
