@@ -1066,7 +1066,7 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
         elif typ in ('title','description','featured_properties','icon','chat','widget'):
             issues.add('System block or widget not reproduced')
         else:
-            issues.add(f'Unknown block “{typ or "sans type"}”')
+            issues.add(f'Unknown block “{typ or "no type"}”')
             lines.append(notice('notice.block_unsupported',type=typ))
             # Preserve the raw data, rather than silently throwing it away.
             lines.append('```json\n'+json.dumps(block,ensure_ascii=False,indent=2)+'\n```')
@@ -1343,7 +1343,7 @@ class Engine(ResumeSupport):
         try:
             source_widgets = read_widgets(self.sid)
         except APIError as exc:
-            self.widget_warnings.add('Widgets Anytype non lus : '+str(exc))
+            self.widget_warnings.add('Anytype widgets not read: '+str(exc))
             return []
 
         widgets = {}
@@ -1408,7 +1408,7 @@ class Engine(ResumeSupport):
         try:
             return add_account_favorites(self.target, self.dest_sid, wanted)
         except (APIError, KeyError, TypeError, ValueError) as exc:
-            self.general_warnings.add('Favoris non repris : '+str(exc))
+            self.general_warnings.add('Favorites not carried over: '+str(exc))
             return []
 
     def file_transferred(self, fid):
@@ -2207,7 +2207,7 @@ class Engine(ResumeSupport):
                         'target_id':view_id,'failed':failed,'indent':original.get('indent',0)})
                 report.update(status='partial' if failed else 'created',target_id=view_id,errors=failed)
             except (UnsupportedView,APIError,TypeError,ValueError,KeyError) as exc:
-                issues.add('Vue non convertie : '+str(exc))
+                issues.add('View not converted: '+str(exc))
                 report['error']=str(exc)
             self.view_reports.append(report)
         if self.journal and collection_owner and self.view_hosts.get(target_id):
@@ -2274,7 +2274,7 @@ class Engine(ResumeSupport):
             source_name,extra_mime=self.source_file_metadata_cache[fid]
             if source_name:original_name=source_name
             elif inventory_name:original_name=inventory_name
-        original_name=original_name or ('fichier-'+str(fid)[:14])
+        original_name=original_name or ('file-'+str(fid)[:14])
         content,detected=self.download_source_file(oid,fid,original_name)
         declared=mime if normalized_mime(mime) not in GENERIC_MIMES else extra_mime
         actual_mime=resolve_file_mime(original_name,declared,detected)
@@ -2890,7 +2890,7 @@ class Engine(ResumeSupport):
                 issues.add('Anytype property scope not reproduced (values moved to columns)')
             for warning in (doc.get('warnings') or []):
                 detail = warning.get('message') or warning.get('code') if isinstance(warning, dict) else str(warning)
-                issues.add('Lecture Anytype : '+str(detail)[:160])
+                issues.add('Anytype read: '+str(detail)[:160])
             def load_file(fid, name, mime): return self.add_file(oid,fid,name,mime)
             markdown_embeds=[]
             if not is_bookmark(entries[oid],doc):
@@ -2911,7 +2911,7 @@ class Engine(ResumeSupport):
                         markdown=titled_link(r['name'],url)
                 else:
                     markdown=titled_link(r['name'],url) if url else notice('notice.bookmark_not_imported')
-                    issues.add('Bookmark converted to a titled link' if url else 'Bookmark sans URL exploitable')
+                    issues.add('Bookmark converted to a titled link' if url else 'Bookmark without a usable URL')
             else:
                 markdown_embeds=[]
                 markdown = render_blocks(doc,self.mapping,self.dest_sid,self.names,bool(plan.get('files')),
@@ -2972,7 +2972,7 @@ class Engine(ResumeSupport):
                         self.write_body(self.target,self.dest_sid,r['target_id'],fallback)
                         r['issues'].add('Rich rendering rejected by Anytwo: simplified version imported')
                     except APIError as e2:
-                        r['errors'].append(f'Contenu : {e}; tentative de repli : {e2}')
+                        r['errors'].append(f'Content: {e}; fallback attempt: {e2}')
                         try:
                             self.write_body(self.target,self.dest_sid,r['target_id'],notice('notice.content_failed'))
                         except APIError:
@@ -3016,7 +3016,7 @@ class Engine(ResumeSupport):
                 except APIError as exc:result['errors'].append(str(exc))
                 yield self.emit('object',**{**result,'issues':sorted(result['issues'])})
         for history in archives:
-            oid=history['id'];name='Archive du chat · '+history['name']
+            oid=history['id'];name='Chat archive · '+history['name']
             r={'name':name,'source_id':oid,'target_id':None,'reason':['Chat archive option of the source space'],
                'issues':set(history['warnings']),'errors':[],'status':'error'}
             self.results[oid]=r
