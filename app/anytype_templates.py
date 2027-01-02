@@ -31,6 +31,13 @@ def mirrored_type(engine, key, name=''):
     return value if isinstance(value, str) and value else 'page'
 
 
+def mirrored_icon(engine, key, name=''):
+    """Icon envelope of the destination type, for the template it hosts."""
+    resolve = getattr(engine, 'type_icon', None)
+    value = resolve(key, name) if callable(resolve) else ''
+    return value if isinstance(value, str) else ''
+
+
 def mirrored_row(engine, key):
     """Row of the destination type: the name chosen, and whether it pre-existed."""
     resolve = getattr(engine, 'mirror_row', None)
@@ -286,7 +293,8 @@ class Templates:
                 target = engine.create_once(
                     'objects', source_id,
                     lambda: create_template(engine.target, engine.dest_sid, name, list(scopes),
-                                            type_key=type_key, issues=notes),
+                                            type_key=type_key, issues=notes,
+                                            icon=mirrored_icon(engine, key, name)),
                     request=engine.page_creation_request(name, list(scopes), template=True,
                                                          type_key=type_key))
             except (APIError, TypeError, ValueError, KeyError) as exc:
@@ -338,7 +346,8 @@ class Templates:
                 target = engine.create_once(
                     'objects', source_id,
                     lambda: create_template(engine.target, engine.dest_sid, name, [],
-                                            type_key=type_key, issues=notes),
+                                            type_key=type_key, issues=notes,
+                                            icon=mirrored_icon(engine, key, name)),
                     request=engine.page_creation_request(name, [], template=True,
                                                          type_key=type_key))
             except (APIError, TypeError, ValueError, KeyError) as exc:

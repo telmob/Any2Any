@@ -906,8 +906,25 @@ def create_space(api: Anytwo, name):
     return str(sid)
 
 
-def create_collection(api: Anytwo, sid, name, xkey):
-    answer = target_write(api, f'/spaces/{_segment(sid)}/collections', {'name': name, 'xKey': xkey})
+def create_collection(api: Anytwo, sid, name, xkey, icon=''):
+    """A collection created by this import is born with its icon.
+
+    `icon` is the destination's icon envelope, the one a type carries in
+    `iconCid`. Measured against the destination: a collection stores that
+    field and `any.icon` in the same place, so an emoji written afterwards
+    simply replaces the glyph. A build that refuses the field must not
+    cost the collection itself — it is then created exactly as before.
+    """
+    body = {'name': name, 'xKey': xkey}
+    if icon:
+        body['iconCid'] = str(icon)
+    try:
+        answer = target_write(api, f'/spaces/{_segment(sid)}/collections', body)
+    except APIError as exc:
+        if not icon or exc.status not in (400, 422):
+            raise
+        answer = target_write(api, f'/spaces/{_segment(sid)}/collections',
+                              {'name': name, 'xKey': xkey})
     cid = answer.get('collectionId')
     if not cid: raise APIError('Collection creation: ID missing from the response.')
     return str(cid)

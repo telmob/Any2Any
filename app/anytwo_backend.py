@@ -34,7 +34,8 @@ __all__=[
 ]
 
 
-def create_template(api, sid, name, collections, emoji=None, type_key='page', issues=None):
+def create_template(api, sid, name, collections, emoji=None, type_key='page', issues=None,
+                    icon=''):
     """The native client identifies templates by their reserved collection.
 
     A template is an object like any other: when the imported type is
@@ -45,12 +46,16 @@ def create_template(api, sid, name, collections, emoji=None, type_key='page', is
     lui-même : comme pour un objet ordinaire, il naît alors en page et le
     rapport le dit, au lieu de disparaître de l'import.
     """
-    properties = {'any': {'name': name}, 'template': {'title': name, 'version': 1}}
-    if emoji:
-        properties['any']['icon'] = emoji
     scopes = list(dict.fromkeys([*collections, 'template']))
+    # The mark a template shows in the creation button: the emoji of the
+    # source template first, else the glyph of its own type. Both travel in
+    # the same field, and both are optional — never worth the template.
+    mark = str(emoji or icon or '')
 
-    def send(handle):
+    def send(handle, shown):
+        properties = {'any': {'name': name}, 'template': {'title': name, 'version': 1}}
+        if shown:
+            properties['any']['icon'] = shown
         result = target_write(api, f'/spaces/{_segment(sid)}/objects', {
             'type': str(handle or 'page'), 'collections': scopes,
             'initialProperties': properties})
@@ -59,14 +64,22 @@ def create_template(api, sid, name, collections, emoji=None, type_key='page', is
         return str(result['objectId'])
 
     wanted = str(type_key or 'page')
-    try:
-        return send(wanted)
-    except APIError as exc:
-        if wanted == 'page' or exc.status not in (400, 404, 422):
-            raise
-    if issues is not None:
-        issues.append('Type « ' + wanted + ' » refusé par Anytwo : objet créé en page')
-    return send('page')
+    refused = None
+    for handle in ([wanted] if wanted == 'page' else [wanted, 'page']):
+        for shown in ([mark, ''] if mark else ['']):
+            try:
+                return send(handle, shown)
+            except APIError as exc:
+                if exc.status not in (400, 404, 422):
+                    raise
+                refused = exc
+                note = ('Icon not accepted by the Anytwo API: template created without it'
+                        if shown else '')
+                if note and issues is not None and note not in issues:
+                    issues.append(note)
+        if handle != 'page' and issues is not None:
+            issues.append('Type « ' + wanted + ' » refused by Anytwo: object created as a page')
+    raise refused if refused else APIError('Template creation failed.')
 
 
 def set_default_template(api, sid, cid, template_id, *, preserve_existing=False):

@@ -21,7 +21,7 @@ from source_views import SourceViews, source_value, MISSING, is_recent_widget_do
 from inline_views import instance_id, inline_markdown, inline_records, property_names
 from anytype_templates import Templates, is_template
 from anytype_resume import ResumeSupport, fingerprint
-from target_types import TypeMirror, decisions_from
+from target_types import TypeMirror, decisions_from, glyph_for, icon_cid
 import html
 import json
 import mimetypes
@@ -34,7 +34,7 @@ from anytwo_backend import (
                          create_space, create_collection, create_object, list_columns,
                          add_column, set_column_value, set_markdown, append_markdown,
                          attach_file, get_file_info, create_editor_block, add_membership,
-                         delete_column, target_write, local_get, _segment)
+                         delete_column, target_write, local_get, owner_path, _segment)
 from chat_archives import histories as chat_histories, markdown as chat_markdown
 from page_text import page_text, notice, activate, language
 from logic import identify_links, INTRINSIC_PROPERTIES, is_conversation, INLINE_MENTION_RE
@@ -1232,6 +1232,7 @@ class Engine(ResumeSupport):
         self.template_labels={}
         self.types=None
         self._bookmark_type=None
+        self._bookmark_url=None
         self.native_bookmarks=set()
         self.type_warnings=set()
         self.type_mirror_detail=''
@@ -1567,7 +1568,7 @@ class Engine(ResumeSupport):
         self.checkpoint_page(key)
         return self.report.get('orphan_files', [])
 
-    def col(self, key, name, existing=None):
+    def col(self, key, name, existing=None, icon=None):
         if key in self.col_cache:
             if existing and existing!=self.col_cache[key]:
                 raise APIError('Collection mapping differs from the saved resume state: choose the previous destination or another space.')
@@ -1578,11 +1579,43 @@ class Engine(ResumeSupport):
             if self.journal:
                 self.journal.put('create:collections', key, {'state':'done','value':cid})
         else:
-            cid=self.create_once('collections', key, lambda:create_collection(self.target,self.dest_sid,name,slug(name,key)))
+            mark=icon if icon is not None else self.collection_icon(key,name)
+            cid=self.create_once('collections', key, lambda:create_collection(self.target,self.dest_sid,name,slug(name,key),icon=mark))
             self.report['created'].setdefault('collections',[]).append(name)
             self.report['created'].setdefault('collection_details',[]).append({'id':cid,'name':name})
         self.col_cache[key]=cid
         return cid
+
+    def type_icon(self, key, name=''):
+        """Icon envelope of the destination type, for its own template.
+
+        The glyph the type was created with, when the mirror kept one;
+        otherwise the glyph this import would have chosen for it, so an
+        adopted type and a type imported as pages still hand a mark to
+        their template instead of a blank square.
+        """
+        text=str(key or '')
+        row=self.mirror_row(text)
+        glyph=str(row.get('glyph') or '')
+        if not glyph:
+            label=str(name or self.type_names.get(text) or text)
+            glyph=glyph_for(text, label, str(self.type_layouts.get(text) or ''))
+        return icon_cid(glyph) if glyph else ''
+
+    def collection_icon(self, key, name):
+        """Icon envelope for a collection this import creates.
+
+        A collection of a type wears that type's glyph — the two are read
+        side by side in the sidebar. A collection that mirrors one of the
+        source keeps the library glyph unless its own name says more; its
+        source emoji, when it has one, replaces the glyph later in the same
+        field. A collection the destination already had is never touched.
+        """
+        text=str(key or '')
+        if text.startswith('type:'):
+            return self.type_icon(text[5:], name)
+        glyph=glyph_for('', str(name or ''), 'collection')
+        return icon_cid(glyph) if glyph else ''
 
     def register_source_collections(self, docs):
         """Resolve structural collection references before creating page objects."""
@@ -1754,6 +1787,44 @@ class Engine(ResumeSupport):
             return None
         self._bookmark_type = str(found.get('id') or 'bookmark')
         return self._bookmark_type
+
+    def relax_single_relation(self, owner, pid):
+        """Let a relation column hold the several values the source stored."""
+        kind,handle=owner_path(owner)
+        target_write(self.target,
+                     f'/spaces/{_segment(self.dest_sid)}/{kind}/{handle}/properties/{_segment(pid)}',
+                     {'set': {'xFormat.config.multiple': True}}, method='PATCH')
+
+    def bookmark_url_property(self):
+        """Owner and column id for the URL of a native bookmark.
+
+        Measured against the destination: a property write names its owner
+        by identifier — the xKey « bookmark » is not one of the object's
+        members, and the write was refused for every imported bookmark —
+        and names the column by its own id, never by its key. Both are read
+        once from the type the import adopted.
+        """
+        if self._bookmark_url is not None:
+            return self._bookmark_url
+        self._bookmark_url=('','')
+        handle=self.bookmark_type()
+        if not handle:
+            return self._bookmark_url
+        owner='type:'+str(handle)
+        try:
+            columns=list_columns(self.target,self.dest_sid,owner)
+        except (APIError,TypeError,ValueError,KeyError) as exc:
+            self.general_warnings.add('Bookmark URL column not read: '+str(exc))
+            return self._bookmark_url
+        for column in columns:
+            keys={str(column.get(field) or '').casefold()
+                  for field in ('xKey','x_key','key','handle')}
+            if 'url' in keys and column.get('id'):
+                self._bookmark_url=(owner,str(column['id']))
+                break
+        if not self._bookmark_url[1]:
+            self.general_warnings.add('Bookmark type without a URL column in the destination')
+        return self._bookmark_url
 
     def mirror_row(self, key):
         """La ligne du type miroir — son nom choisi, son mode, son adoption."""
@@ -2523,7 +2594,7 @@ class Engine(ResumeSupport):
                     pass
                 elif template:
                     from anytwo_backend import create_template
-                    self.mapping[oid]=self.create_once('objects', oid, lambda:create_template(self.target,self.dest_sid,obj['name'],cols,emoji=emoji or None,type_key=type_xkey,issues=icon_warnings),
+                    self.mapping[oid]=self.create_once('objects', oid, lambda:create_template(self.target,self.dest_sid,obj['name'],cols,emoji=emoji or None,type_key=type_xkey,issues=icon_warnings,icon=self.type_icon(typkey)),
                                                        request=self.page_creation_request(obj['name'],cols,emoji,template=True,type_key=type_xkey))
                     self.results[oid]['issues'].update(icon_warnings)
                 elif emoji:
@@ -2685,7 +2756,10 @@ class Engine(ResumeSupport):
                         if not kept:
                             continue
                         converted=['any://'+self.mapping[v] for v in kept]
-                        spec=('array',{'type':'relation','config':{'multiple':len(kept)>1}})
+                        # An Anytype relation holds many values. A column minted
+                        # from the first object that happened to carry one
+                        # refused every later object with two.
+                        spec=('array',{'type':'relation','config':{'multiple':True}})
                     if fmt!='objects':
                         kind, form, converted = column_shape(fmt,value,r['issues'])
                     else:
@@ -2709,7 +2783,12 @@ class Engine(ResumeSupport):
                         for v in vs:
                             if v not in label_to_key:
                                 new_key=slug(v,v)
-                                target_write(self.target, f'/spaces/{_segment(self.dest_sid)}/collections/{_segment(primary)}/properties/{_segment(pid)}',
+                                # The owner of a column is a type as often as a
+                                # collection: sending every option to the
+                                # collections route lost the vocabulary of each
+                                # type column (« collection not found »).
+                                owner_kind,owner_handle=owner_path(primary)
+                                target_write(self.target, f'/spaces/{_segment(self.dest_sid)}/{owner_kind}/{owner_handle}/properties/{_segment(pid)}',
                                              {'set': {f'xFormat.options.{new_key}.{k}':val for k,val in (form.get('options',{}).get(new_key) or {'name':v}).items()}},method='PATCH')
                                 label_to_key[v]=new_key
                                 options[new_key]=form.get('options',{}).get(new_key) or {'name':v}
@@ -2719,7 +2798,17 @@ class Engine(ResumeSupport):
                             binding=(primary+'.'+pid, {**meta,'format':fmt}, actual_form)
                             bucket=self.property_bindings.setdefault(str(alias).casefold(),[])
                             if not any(b[0]==binding[0] for b in bucket): bucket.append(binding)
-                    self.write_property(self.target,self.dest_sid,r['target_id'],primary,pid,converted)
+                    try:
+                        self.write_property(self.target,self.dest_sid,r['target_id'],primary,pid,converted)
+                    except APIError as exc:
+                        if fmt!='objects' or 'multiple' not in str(exc).casefold():
+                            raise
+                        # The source declares a single value for this relation
+                        # and stores several. The values win, the declared
+                        # limit is reported.
+                        self.relax_single_relation(primary,pid)
+                        self.write_property(self.target,self.dest_sid,r['target_id'],primary,pid,converted)
+                        r['issues'].add(f'Single-value limit of “{label}” not reproduced: the object holds several')
                     self.written_properties.setdefault(oid,{})[primary+'.'+pid]={
                         'kind':kind,'format':fmt,'label':label,'spec':{**meta,'format':fmt},
                         'form':deepcopy(actual_form),'value':deepcopy(converted)}
@@ -2813,10 +2902,13 @@ class Engine(ResumeSupport):
                 if url and oid in self.native_bookmarks:
                     # A native bookmark draws its own card: the URL is a value
                     # of the object, not a line of text in its body.
+                    owner,prop=self.bookmark_url_property()
                     try:
-                        self.write_property(self.target,self.dest_sid,r['target_id'],'bookmark','url',url)
+                        if not prop:
+                            raise APIError('URL column of the bookmark type not resolved')
+                        self.write_property(self.target,self.dest_sid,r['target_id'],owner,prop,url)
                     except APIError as exc:
-                        issues.add('URL du favori non écrite : '+str(exc))
+                        issues.add('Bookmark URL not written: '+str(exc))
                         markdown=titled_link(r['name'],url)
                 else:
                     markdown=titled_link(r['name'],url) if url else notice('notice.bookmark_not_imported')
