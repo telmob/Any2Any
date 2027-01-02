@@ -177,11 +177,11 @@ def demo_inventory(space_id):
                 'raw': {'properties': fields}}
     cols = [obj('col-books','My library','collection','collection'),
             obj('col-films','Films to watch','collection','collection'),
-            obj('col-projects','Mes projets','collection','collection')]
+            obj('col-projects','My projects','collection','collection')]
     objs = [obj('book-dune','Dune','book'), obj('book-1984','1984','book'),
             obj('book-author','Frank Herbert','author'),obj('film-dune','Dune (film)','movie'),
-            obj('film-inter','Interstellar','movie'),obj('proj-one','Refonte du site','task'),
-            obj('stand-1','Notes personnelles','note','note'),
+            obj('film-inter','Interstellar','movie'),obj('proj-one','Website redesign','task'),
+            obj('stand-1','Personal notes','note','note'),
             obj('stand-2','Reading ideas','page'),obj('stand-3','Monday meeting','page'),
             obj('contact','Camille Martin','contact')]
     groups = [
@@ -208,7 +208,7 @@ def demo_inventory(space_id):
 class DemoAnytype:
     def object_detail(self, space_id, objid):
         if objid == 'book-dune':
-            return {'blocks':[{'type':'text','text':'Roman de Frank Herbert',
+            return {'blocks':[{'type':'text','text':'A novel by Frank Herbert',
                                'target_id':'book-author'}, {'type':'link','target':'film-dune'}]}
         if objid == 'stand-2':
             return {'properties':{'objects':['book-dune']}}
