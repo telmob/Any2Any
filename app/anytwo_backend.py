@@ -104,6 +104,56 @@ def set_type_default_template(api, sid, type_handle, template_id):
         raise APIError('The default template of the type could not be confirmed.')
 
 
+def type_record(api, sid, type_handle):
+    """One destination type, read fresh."""
+    record = local_get(api.port, f'/v1/spaces/{_segment(sid)}/types/{_segment(type_handle)}',
+                       timeout=12)
+    inner = record.get('type') if isinstance(record.get('type'), dict) else record
+    return inner if isinstance(inner, dict) else {}
+
+
+def collection_record(api, sid, cid):
+    """One destination collection, read fresh."""
+    record = local_get(api.port, f'/v1/spaces/{_segment(sid)}/collections/{_segment(cid)}',
+                       timeout=12)
+    inner = record.get('collection') if isinstance(record.get('collection'), dict) else record
+    return inner if isinstance(inner, dict) else {}
+
+
+def type_default_template(api, sid, type_handle):
+    """The template a destination type opens on, empty when it has none."""
+    return str((type_record(api, sid, type_handle).get('meta') or {}).get('defaultTemplate') or '')
+
+
+def dress_type(api, sid, type_handle, icon):
+    """Give an icon to a type that carries none — never replace one.
+
+    A type the import adopts is the destination's own: its name, its
+    columns and its templates stay untouched. The empty icon is the one
+    exception, measured in the client: Profile, which the Contacts app
+    installs, opens as a blank square in the type picker, and the types
+    route accepts `iconCid` on it like on any type this import creates.
+    """
+    if not icon:
+        return False
+    if str(type_record(api, sid, type_handle).get('iconCid') or ''):
+        return False
+    target_write(api, f'/spaces/{_segment(sid)}/types/{_segment(type_handle)}',
+                 {'iconCid': str(icon)}, method='PATCH')
+    return str(type_record(api, sid, type_handle).get('iconCid') or '') == str(icon)
+
+
+def dress_collection(api, sid, cid, icon):
+    """Give an icon to a collection that carries none — never replace one."""
+    if not icon:
+        return False
+    if str(collection_record(api, sid, cid).get('iconCid') or ''):
+        return False
+    target_write(api, f'/spaces/{_segment(sid)}/collections/{_segment(cid)}',
+                 {'iconCid': str(icon)}, method='PATCH')
+    return str(collection_record(api, sid, cid).get('iconCid') or '') == str(icon)
+
+
 def set_space_icon(api,sid,name,content,mime):
     """Use the same index-object file URI as the native space icon picker."""
     space=local_get(api.port,f'/v1/spaces/{_segment(sid)}')
