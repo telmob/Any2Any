@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.7 — 2027-01-02 — Relation restrictions by xKey, no junk columns, a retry on silence
+
+- **A relation restriction names its targets by xKey**, the way the destination does (`['project','area']`, `['bookmark_folder']`). The import wrote the identifier of the twin collection — resolved to nothing by the client — and nothing at all once the columns moved onto the type: `Área`, `Projeto`, `Objetivo`, `Responsáveis` arrived unrestricted and `Tarefa` with an identifier. The mirrored type comes first, its collection is the fallback, and a source type with neither is named in the report.
+- **The settings of the record are no longer columns**: `discussion_id` and `is_favorite` (plus `chat_id`, `has_chat`) describe the record, and the star of an object is read on its own route and written into the favourites of the account.
+- **A view whose property has a namesake is built**: the key the view declares picks the binding, instead of the view being dropped as ambiguous.
+- **A silent local engine is asked again** — three attempts for a read, for a write that provably never left, and for a write whose repetition is one outcome (the body of a page, the value of one column). Port probes keep their single attempt.
+
 ## 0.12.6 — 2027-01-02 — Icons on adopted types and app collections, a template where there was none
 
 - **An adopted type without an icon gets the glyph of the source type it hosts.** Task, Bookmark and Profile arrive from the mini apps with none; an icon already there is never replaced, and nothing else of an adopted type is touched.
