@@ -119,7 +119,7 @@ class ViewConverter:
             if isinstance(value, (int, float)) and not isinstance(value, bool):
                 value = datetime.fromtimestamp(value, timezone.utc).isoformat().replace('+00:00', 'Z')
             if not isinstance(value, str):
-                raise UnsupportedView('Date de filtre invalide')
+                raise UnsupportedView('Invalid filter date')
             if len(value) == 10:
                 value += 'T00:00:00Z'
             return {'$date': value}
@@ -180,7 +180,7 @@ class ViewConverter:
                     raise UnsupportedView('List filter without a list')
                 rule = {scalar_ops[condition]: value}
             else:
-                raise UnsupportedView('Condition non transposable : ' + str(condition))
+                raise UnsupportedView('Condition cannot be transposed: ' + str(condition))
             part = {path: rule}
             # Scope each property-owner variant so missing fields in other
             # collections cannot satisfy negation predicates.
@@ -195,7 +195,7 @@ class ViewConverter:
         if block.get('is_collection') or host.get('type_internal_key') == 'collection' or host.get('type') == 'collection':
             source_ids = host.get('collection_items', members)
             if not isinstance(source_ids, list):
-                raise UnsupportedView('Liste de membres invalide')
+                raise UnsupportedView('Invalid member list')
             return {'id': {'$in': [self.mapping[v] for v in source_ids if v in self.mapping]}}
         source = host.get('query_source')
         if not isinstance(source, dict):
