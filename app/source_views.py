@@ -59,7 +59,7 @@ def source_value(doc, key, fallback=None):
 def matches_filter(node, doc, item):
     if not isinstance(node,dict):raise UnsupportedView('Malformed source filter')
     if 'filters' in node:
-        if node.get('operator') not in ('and','or'):raise UnsupportedView('Groupe de filtres inconnu')
+        if node.get('operator') not in ('and','or'):raise UnsupportedView('Unknown filter group')
         values=[matches_filter(n,doc,item) for n in node['filters']]
         return all(values) if node['operator']=='and' else any(values)
     if any(node.get(k) for k in ('date_preset','nested_property','include_time')):
@@ -128,7 +128,7 @@ class SourceViews:
         if collection:
             ids=host.get('collection_items')
             if ids is None:ids=[v['id'] for v in self.inv['members'].get(ref or host.get('id'),[])]
-            if not isinstance(ids,list):raise UnsupportedView('Liste de membres source invalide')
+            if not isinstance(ids,list):raise UnsupportedView('Invalid source member list')
         else:
             source=host.get('query_source')
             if not isinstance(source,dict) and host.get('kind')=='object_type':
