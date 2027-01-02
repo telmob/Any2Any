@@ -429,6 +429,30 @@ class TypeMirror:
             return {'id': handle, 'xkey': handle, 'name': CORE_HANDLES[handle]}
         return None
 
+    def shared_glyph(self, row, key, label, layout=''):
+        """The glyph of the source type that best describes a shared destination.
+
+        Contato, Empresa and Humano all land on the single Profile of the
+        Contacts app: whichever ran first decided the icon, and the picker
+        showed a building where the client installs a person. The source
+        type whose own key is the destination type wins, so the icon no
+        longer depends on the order the objects arrived in.
+        """
+        handles = {str(row.get('id') or '').casefold(), str(row.get('xkey') or '').casefold()}
+        handles.discard('')
+        peers = {key: label}
+        for other, choice in self.decisions.items():
+            if other == key or str(choice.get('mode') or '') != 'existing':
+                continue
+            if str(choice.get('target_id') or '').casefold() in handles:
+                peers[other] = str(choice.get('target_name') or '')
+        if len(peers) < 2:
+            return glyph_for(key, label, layout)
+        target = normalize_word(row.get('xkey') or row.get('name') or '')
+        best = sorted(peers, key=lambda peer: (normalize_word(peer) != target, str(peer)))[0]
+        glyph = glyph_for(best, peers[best], layout)
+        return glyph if glyph != FALLBACK_GLYPH else glyph_for(key, label, layout)
+
     def dress(self, row, key, label, layout=''):
         """An adopted or reused type without an icon gets its glyph.
 
@@ -440,7 +464,7 @@ class TypeMirror:
         handle = str(row.get('id') or row.get('xkey') or '')
         if not handle or row.get('created'):
             return row
-        glyph = glyph_for(key, label, layout)
+        glyph = self.shared_glyph(row, key, label, layout)
         try:
             if dress_type(self.api, self.sid, handle, icon_cid(glyph)):
                 row['glyph'] = glyph

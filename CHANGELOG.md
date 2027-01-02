@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.8 — 2027-01-02 — One template per destination type, and an import that reaches its views
+
+- **One template per destination type.** Contato, Empresa and Humano all land on the single `Profile` of the Contacts app, and the import minted a blank template for each of them: three templates named “Profile”, in three different collections, behind one creation button. The source type that IS the destination type speaks for the group — Humano on Profile, not Empresa — and the report names the types that share it.
+- **An adopted type wears the glyph of that same source type**, so its icon no longer depends on the order the objects arrived in: `Profile` received a building in the last import.
+- **The import no longer ends on a blank template.** A minted template has no result row, and the pass that mirrors template properties read it by key: the run died on `'any2any:blank-template:bookmark'` with 997 objects `partial` and no view converted. A template with no row is skipped, and the run reaches the views, the bodies and the files.
+- **A fatal line says what broke**: `str(KeyError)` is the bare key, which is all the screen showed.
+
 ## 0.12.7 — 2027-01-02 — Relation restrictions by xKey, no junk columns, a retry on silence
 
 - **A relation restriction names its targets by xKey**, the way the destination does (`['project','area']`, `['bookmark_folder']`). The import wrote the identifier of the twin collection — resolved to nothing by the client — and nothing at all once the columns moved onto the type: `Área`, `Projeto`, `Objetivo`, `Responsáveis` arrived unrestricted and `Tarefa` with an identifier. The mirrored type comes first, its collection is the fallback, and a source type with neither is named in the report.

@@ -5,7 +5,7 @@ from anytwo_backend import (APIError, add_membership, list_columns, set_column_v
                             set_default_template, set_type_default_template,
                             type_default_template)
 from source_views import source_value, MISSING
-from target_types import decisions_from, effective_mode
+from target_types import decisions_from, effective_mode, normalize_word
 
 
 def is_template(doc):
@@ -86,6 +86,52 @@ class Templates:
             if aliases.intersection({str(typ.get(k, '')) for k in ('id', 'key', 'name')}):
                 return typ['key']
         return value
+
+    def destination(self, key):
+        """Identity of the destination type a source type lands on.
+
+        Several source types can land on one destination type: Contato,
+        Empresa and Humano all become the single Profile the Contacts app
+        installs. Keyed by source type, the import minted one blank
+        template each — three entries named “Profile” behind the creation
+        button, where the destination has one type and wants one template.
+        An empty answer means no destination type at all (a page).
+        """
+        engine = self.engine
+        name = str(getattr(engine, 'type_names', {}).get(key) or key)
+        handle = mirrored_handle(engine, key) or mirrored_type(engine, key, name)
+        handle = str(handle or '').casefold()
+        return handle if handle and handle != 'page' else ''
+
+    def best_source(self, keys):
+        """The source type that speaks for a destination shared by several.
+
+        The one that IS the destination type wins — Humano on Profile, not
+        Empresa — so the template, its name and its icon no longer depend on
+        the order the objects happened to arrive in.
+        """
+        def rank(key):
+            row = mirrored_row(self.engine, key)
+            marks = {normalize_word(row.get('xkey') or ''), normalize_word(row.get('name') or '')}
+            marks.discard('')
+            name = normalize_word(getattr(self.engine, 'type_names', {}).get(key) or '')
+            return (normalize_word(key) not in marks, name not in marks, str(key))
+
+        return sorted(keys, key=rank)[0]
+
+    def shared_groups(self, keys):
+        """Source types grouped by the destination type they share."""
+        groups = {}
+        for key in sorted(keys):
+            groups.setdefault(self.destination(key) or 'source:' + str(key), []).append(key)
+        return groups
+
+    def shared_note(self, keys, name):
+        """Name the source types that had to share one template."""
+        if len(keys) > 1:
+            self.warnings.add('Source types ' + ', '.join('“' + str(k) + '”' for k in keys)
+                              + ' share the destination type “' + str(name)
+                              + '”: one template for all of them')
 
     def discover(self, entries, docs, reasons, collections=()):
         engine = self.engine
@@ -229,7 +275,12 @@ class Templates:
             if isinstance(getattr(engine,'_skip',None),set) and oid in engine._skip:continue
             if oid not in engine.mapping:
                 continue
-            result = engine.results[oid]
+            # A minted template has no result row: it comes from no source
+            # object and carries no source property to mirror. Read by key,
+            # it stopped the whole import with a bare KeyError.
+            result = engine.results.get(oid)
+            if result is None:
+                continue
             for cid in engine.memberships.get(oid, set()):
                 if cid == engine.property_owner.get(oid):
                     continue
@@ -276,7 +327,8 @@ class Templates:
         template at all behind the creation button of the collection, and a
         new object is born outside the directory and without its columns.
         The minted template is empty on purpose: it only carries the columns,
-        which `seed_blank_properties` writes right after.
+        which `seed_blank_properties` writes right after. One per destination
+        type: source types that share a type share its template too.
         """
         engine = self.engine
         plan = getattr(engine, 'plan', None) or {}
@@ -284,6 +336,8 @@ class Templates:
             return []
         from anytwo_backend import create_template
         covered = {row['template_for'] for row in self.rows.values()}
+        occupied = {self.destination(key) for key in covered}
+        occupied.discard('')
         wanted = {}
         for oid, item in entries.items():
             if oid in self.rows or oid not in engine.mapping: continue
@@ -295,7 +349,11 @@ class Templates:
             for cid in sorted(engine.memberships.get(oid, set())):
                 if cid: scopes[cid] = True
         minted = []
-        for key, scopes in sorted(wanted.items()):
+        for group, keys in sorted(self.shared_groups(wanted).items()):
+            if group in occupied:
+                continue
+            key = self.best_source(keys)
+            scopes = wanted[key]
             row = mirrored_row(engine, key)
             # Le nom du template est celui du type tel qu'il naît dans Anytwo :
             # l'écran a pu le renommer, et un template au nom de la source
@@ -310,6 +368,8 @@ class Templates:
                 continue
             if row.get('adopted') and not self.adopted_without_template(key, type_key):
                 continue
+            # The chosen source type names the template: the choice does not
+            # depend on order, so a resumed import finds the same one.
             source_id = 'any2any:blank-template:' + key
             notes = []
             try:
@@ -324,11 +384,14 @@ class Templates:
                 self.warnings.add('Blank template not created: ' + str(exc))
                 continue
             self.warnings.update(notes)
+            self.shared_note(keys, name)
+            occupied.add(group)
             engine.mapping[source_id] = target
             engine.memberships[source_id] = set(scopes)
-            self.rows[source_id] = {'id': source_id, 'template_for': key, 'minted': True}
+            self.rows[source_id] = {'id': source_id, 'template_for': key, 'minted': True,
+                                    'shared_with': list(keys)}
             minted.append({'template_for': key, 'name': name, 'target_id': target,
-                           'collections': list(scopes)})
+                           'collections': list(scopes), 'shared_with': list(keys)})
         self.minted = list(self.minted) + minted
         return minted
 
@@ -338,7 +401,9 @@ class Templates:
         Only a type the destination really has can host a template without a
         collection, so a type that falls back to a page waits for
         `mint_missing`, after the first pass, as before. The collections the
-        template belongs to are added by `attach_scopes` once known.
+        template belongs to are added by `attach_scopes` once known. One
+        template per destination type, whatever the number of source types
+        that land on it.
         """
         engine = self.engine
         plan = getattr(engine, 'plan', None) or {}
@@ -346,6 +411,8 @@ class Templates:
             return []
         from anytwo_backend import create_template
         covered = {row['template_for'] for row in self.rows.values()}
+        occupied = {self.destination(key) for key in covered}
+        occupied.discard('')
         wanted = set()
         for oid, item in entries.items():
             if oid in self.rows or oid in getattr(engine, 'collection_documents', {}):
@@ -356,7 +423,10 @@ class Templates:
             if key not in covered and key not in UNTEMPLATED_TYPES:
                 wanted.add(key)
         minted = []
-        for key in sorted(wanted):
+        for group, keys in sorted(self.shared_groups(wanted).items()):
+            if group in occupied:
+                continue
+            key = self.best_source(keys)
             name = str(engine.type_names.get(key) or key)
             type_key = mirrored_type(engine, key, name)
             row = mirrored_row(engine, key)
@@ -379,12 +449,14 @@ class Templates:
                 self.warnings.add('Blank template not created: ' + str(exc))
                 continue
             self.warnings.update(notes)
+            self.shared_note(keys, name)
+            occupied.add(group)
             engine.mapping[source_id] = target
             engine.memberships[source_id] = set()
             self.rows[source_id] = {'id': source_id, 'template_for': key, 'minted': True,
-                                    'early': True}
+                                    'early': True, 'shared_with': list(keys)}
             minted.append({'template_for': key, 'name': name, 'target_id': target,
-                           'collections': []})
+                           'collections': [], 'shared_with': list(keys)})
         self.minted = list(self.minted) + minted
         return minted
 
@@ -414,6 +486,13 @@ class Templates:
         engine = self.engine
         oids = [oid for oid, row in self.rows.items()
                 if row['template_for'] == key and oid in engine.mapping]
+        if not oids:
+            # Several source types can share one destination type: the
+            # template of the group serves every one of them.
+            group = self.destination(key)
+            oids = [oid for oid, row in self.rows.items()
+                    if group and oid in engine.mapping
+                    and self.destination(row['template_for']) == group]
         chosen = [oid for oid in oids if self.rows[oid].get('default')] or oids
         return chosen[0] if len(chosen) == 1 else None
 

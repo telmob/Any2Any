@@ -35,6 +35,21 @@ CONTENT_POLICY = ("default-src 'self'; img-src 'self' data:; object-src 'none'; 
                   "form-action 'none'; frame-ancestors 'none'")
 
 
+def failure_text(exc):
+    """A fatal line that says what broke, not only the value that was missing.
+
+    `str(KeyError)` is the bare key: the 0.12.7 screen showed
+    'any2any:blank-template:bookmark' and nothing else, where the reader
+    needed to know it was an internal lookup and not the destination
+    refusing something.
+    """
+    if isinstance(exc, APIError):
+        return str(exc)
+    if isinstance(exc, KeyError):
+        return 'Internal error: missing key ' + str(exc)
+    return type(exc).__name__ + ': ' + str(exc)
+
+
 def secure_storage():
     return os.name == 'nt'
 
@@ -502,11 +517,11 @@ class Handler(BaseHTTPRequestHandler):
                     if result['status'] in ('pending','created'):
                         result['errors'].append('Processing interrupted before this object was completed.')
                         result['status']='partial' if result['target_id'] else 'error'
-                report=engine.finish_report(status='interrupted',error=str(exc))
+                report=engine.finish_report(status='interrupted',error=failure_text(exc))
             else:
-                report={'status':'interrupted','objects':[],'errors':[str(exc)],
+                report={'status':'interrupted','objects':[],'errors':[failure_text(exc)],
                         'warnings':{},'totals':{'imported':0,'partial':0,'error':0,'total':0}}
-            for event in ({'event':'fatal','message':str(exc)},{'event':'summary',**report}):
+            for event in ({'event':'fatal','message':failure_text(exc)},{'event':'summary',**report}):
                 try:
                     self.wfile.write((json.dumps(event,ensure_ascii=False)+'\n').encode('utf-8'))
                     self.wfile.flush()
