@@ -30,15 +30,15 @@ class ChatArchiveTests(unittest.TestCase):
         load=Mock(return_value=ImportedFile('any://f/s/f','image.png'))
         out=markdown(h,True,load,set())
         self.assertIn('> **Alice** · 02/01/2026 12:00:00 +0000',out)
-        self.assertIn('> Second line',out);self.assertIn('modifié le',out)
-        self.assertIn('En réponse à Alice',out);self.assertIn('👍 2',out)
+        self.assertIn('> Second line',out);self.assertIn('edited on',out)
+        self.assertIn('In reply to Alice',out);self.assertIn('👍 2',out)
         self.assertIn('> ![image.png](any://f/s/f)',out);self.assertEqual(out.count('\n\n---'),2)
 
     def test_files_disabled_and_unavailable_are_reported_without_loss_of_text(self):
         h={'name':'Chat','messages':[{'id':'a','text':'Kept','attachments':[{'id':'f','type':'file'}]}]}
         load=Mock(side_effect=APIError('offline'));issues=set()
         out=markdown(h,False,load,issues);load.assert_not_called();self.assertIn('Kept',out);self.assertTrue(issues)
-        out=markdown(h,True,load,issues);self.assertIn('Pièce jointe indisponible',out)
+        out=markdown(h,True,load,issues);self.assertIn('Attachment unavailable',out)
 
     def test_object_attachment_is_not_downloaded_as_file(self):
         h={'name':'Chat','messages':[{'id':'a','attachments':[{'id':'page','type':'link'}]}]}

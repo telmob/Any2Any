@@ -35,13 +35,13 @@ class MigrationTests(unittest.TestCase):
         chosen,why,collections=select_scope(self.inv,self.plan)
         entries,docs,errs=discover_documents(Source(),'src',self.inv,chosen,why,True)
         self.assertEqual(set(entries),{'a','b'})
-        self.assertIn('Lié à « Ma super page »',why['b'])
+        self.assertIn('Linked from “Ma super page”',why['b'])
 
     def test_unsupported_block_explicit_placeholder_and_warning_once(self):
         warnings=set()
         text=render_blocks(Source().object_detail('src','a'),{'a':'targeta','b':'targetb'},'dest',
                            {'b':'Ma sous-page'},False,lambda *_:None,warnings)
-        self.assertIn('> Attention : collection ou vue intégrée non importée.',text)
+        self.assertIn('> Warning: inline collection or view not imported.',text)
         self.assertIn('any://o/dest/targetb',text)
         self.assertIn('Embedded collection / view not reproduced',warnings)
         self.assertIn('Block background color',warnings)
@@ -76,7 +76,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(result['event'],'summary')
         self.assertEqual(len(result['objects']),2)
         self.assertEqual(set(x[0] for x in ids),{'Ma super page','Ma sous-page'})
-        self.assertTrue(any('Lié à' in r for r in next(o for o in result['objects'] if o['source_id']=='b')['reason']))
+        self.assertTrue(any('Linked from' in r for r in next(o for o in result['objects'] if o['source_id']=='b')['reason']))
         self.assertIn('Embedded collection / view not reproduced',result['warnings'])
         self.assertTrue(set_body.called)
         self.assertTrue(set_value.called)

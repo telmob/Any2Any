@@ -181,7 +181,7 @@ class TemplateImportTests(unittest.TestCase):
         self.assertEqual(markdown.count('"kind":"table-of-contents"'),1)
         self.assertLess(markdown.index('<!-- /any:columns -->'),markdown.index('"kind":"table-of-contents"'))
         self.assertLess(markdown.index('"kind":"table-of-contents"'),markdown.index('Following'))
-        self.assertTrue(any('déplacé' in issue for issue in engine.results['a']['issues']))
+        self.assertTrue(any('moved' in issue for issue in engine.results['a']['issues']))
 
     def test_failed_template_does_not_become_collection_default(self):
         _, _, _, _, _, _, engine = self.run_import()

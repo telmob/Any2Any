@@ -22,7 +22,7 @@ function harness({exists=true,busy=false,confirm=true,fail=false}={}){
  assert.equal(h.calls.filter(([p])=>p.endsWith('/clear')).length,0,'Displaying a report never deletes data');
  h=harness({confirm:false});await flush();await h.card.button.click();assert.equal(h.calls.length,1);
  h=harness();await flush();await h.card.button.click();assert.equal(h.calls.filter(([p])=>p.endsWith('/clear')).length,1);
- assert.equal(h.card.button.disabled,true);assert(h.card.status.textContent.includes('supprimées'));
+ assert.equal(h.card.button.disabled,true);assert(h.card.status.textContent.includes('deleted'));
  h=harness({busy:true});await flush();assert.equal(h.card.button.disabled,true);
  await h.card.button.click();assert.equal(h.calls.length,1,'Busy imports cannot be cleared');
  h.state.busy=false;await h.window.Any2AnyPrivacy.refresh();assert.equal(h.card.button.disabled,false);

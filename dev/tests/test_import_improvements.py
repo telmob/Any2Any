@@ -31,7 +31,7 @@ class FidelityTests(unittest.TestCase):
         issues=set(); form=enrich_descriptor(spec,{'type':'relation','config':{'multiple':True}},issues)
         self.assertFalse(form['config']['multiple'])
         self.assertTrue(json.loads(form['any2any']['sourceSettings'])['readonly'])
-        self.assertTrue(any('readonly' in x and 'non appliqué' in x for x in issues))
+        self.assertTrue(any('readonly' in x and 'not applied' in x for x in issues))
 
     def test_type_definition_preserves_settings(self):
         result=declared_properties({'property_definitions':[{'property':'Date','format':'date','include_time':True,'description':'When'}]}, {})
@@ -467,7 +467,7 @@ class ImportArtifactTests(unittest.TestCase):
         self.assertNotIn('Source',created)
         set_value.assert_not_called()
         self.assertEqual(summary['objects'][0]['errors'],[])
-        self.assertIn('Valeur vide ignorée pour la propriété « Source »',summary['objects'][0]['issues'])
+        self.assertIn('Empty value skipped for the property “Source”',summary['objects'][0]['issues'])
 
 
     def test_relation_values_are_native_uri_arrays(self):

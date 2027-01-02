@@ -356,16 +356,17 @@ class FidelityOptionsUiTests(unittest.TestCase):
     def test_the_orphan_line_is_silent_when_the_files_are_not_imported(self):
         # Nothing to say about files without an object when no file travels.
         lines = list(fidelity_notes({'files': False}))
-        self.assertFalse([line for line in lines if 'fichiers' in line or 'Fichiers' in line])
+        self.assertFalse([line for line in lines if 'file' in line.lower()])
 
     def test_the_dry_run_defaults_to_the_engine_behaviour(self):
         lines = list(fidelity_notes({}))
-        self.assertTrue(lines[0].endswith('retirés des corps importés.'))
-        self.assertIn('template vierge sera créé', lines[1])
-        self.assertIn('types de la source seront recréés', lines[2])
-        self.assertIn('importés dans la corbeille Anytwo', lines[3])
-        self.assertIn('marqués favoris dans Anytwo', lines[4])
-        self.assertIn('favoris natifs', lines[5])
+        self.assertTrue(lines[0].endswith('removed from the imported bodies.'))
+        self.assertIn('blank template will be created', lines[1])
+        self.assertIn('source types will be recreated', lines[2])
+        self.assertIn('each type follows the choice made on screen', lines[3])
+        self.assertIn('imported into the Anytwo bin', lines[4])
+        self.assertIn('starred in Anytwo', lines[5])
+        self.assertIn('native bookmarks', lines[6])
 
 
 class ArchivedAndBinTests(unittest.TestCase):
@@ -717,7 +718,7 @@ class OrphanFileTests(unittest.TestCase):
         self.assertEqual([(row['source_id'], row['status']) for row in result],
                          [('a', 'error'), ('b', 'imported')])
         self.assertIn('[photo.png](any://f/dest/b)', body.call_args.args[3])
-        self.assertTrue(any('Fichier sans objet non récupéré' in issue
+        self.assertTrue(any('File without an object not retrieved' in issue
                             for issue in engine.results['orphan-files']['issues']))
         self.assertEqual(engine.results['orphan-files']['status'], 'partial')
 
@@ -792,7 +793,7 @@ class NativeBookmarkTests(unittest.TestCase):
         engine = self.engine({})
         with patch('migration.target_write', side_effect=APIError('Module inconnu', 404)):
             self.assertIsNone(engine.bookmark_type())
-        self.assertTrue(any('Module Favoris non installé' in warning
+        self.assertTrue(any('Bookmarks app not installed' in warning
                             for warning in engine.general_warnings))
         # The answer is remembered: one refusal, not one per bookmark.
         with patch('migration.target_write') as setup:

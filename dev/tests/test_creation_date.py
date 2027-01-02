@@ -51,7 +51,7 @@ class CreationDateTests(unittest.TestCase):
         self.assertEqual(query['anyUi']['sort'], [{'propertyId':'createdAt', 'dir':'desc'}])
         self.assertIn('createdAt', settings['visible'])
         self.assertNotIn('createdAt', settings['hidden'])
-        self.assertTrue(any('date source non conservée' in issue for issue in issues))
+        self.assertTrue(any('original source date not preserved' in issue for issue in issues))
 
     def test_inline_view_keeps_a_usable_native_creation_sort(self):
         cv, view, issues = self.scoped('createdDate')

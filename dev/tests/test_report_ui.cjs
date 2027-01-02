@@ -8,14 +8,14 @@ const resume=new Element('section'),privacyTargets=[];
 const log={open:true},context={window:{Any2AnyPrivacy:{append:target=>privacyTargets.push(target)}},document:{createElement:tag=>new Element(tag),getElementById:id=>id==='technical-log'?log:id==='report-resume'?resume:null}};
 vm.runInNewContext(fs.readFileSync('app/static/report.js','utf8'),context);
 const root=new Element('root'),report={objects:[
- {source_id:'a',name:'Failed page',object_type:'page',status:'error',errors:['Objet source non lisible'],reason:['Sélectionné via la collection « Books »']},
+ {source_id:'a',name:'Failed page',object_type:'page',status:'error',errors:['Source object not readable'],reason:['Selected through the collection “Books”']},
  {source_id:'b',name:'Reused page',object_type:'page',status:'imported',reused:true,issues:['Old warning']},
  {source_id:'c',name:'Collection',status:'imported',issues:['Missing color']}
 ],collections:[{source_id:'c',name:'Collection',issues:['Missing color']}]};
 context.window.Any2AnyReport.render(root,report);
 assert.equal(privacyTargets[0],resume);assert(!root.children.includes(resume));assert.equal(root.children[0].className,'report-fixed-heading');assert.equal(root.children[1].className,'report-scroll-body');
 assert.equal(log.open,false);assert(nodes.some(n=>n.textContent==='Objet source non lisible'));
-assert(nodes.some(n=>n.title?.includes('Collection « Books » > Page « Failed page »')));
+assert(nodes.some(n=>n.title?.includes('Collection “Books” > Page “Failed page”')));
 assert.equal(context.window.Any2AnyReport.items(report).filter(r=>r.category==='collection').length,1);
 nodes.find(n=>n.textContent==='By incompatibility').handlers.click();
 assert(nodes.some(n=>n.textContent==='Missing color'));

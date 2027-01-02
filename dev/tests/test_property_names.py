@@ -44,7 +44,7 @@ class PropertyNamesTests(unittest.TestCase):
                 engine.property('c','Échéance','text',None,issues,{},source_key=key,
                                 override=('string' if fmt!='number' else 'number',{'type':fmt}))
         self.assertEqual([row['name'] for row in rows],['Échéance']*3)
-        self.assertFalse(any('même nom' in issue for issue in issues))
+        self.assertFalse(any('the same name' in issue for issue in issues))
 
     def test_saved_identities_survive_restart_with_duplicate_names(self):
         rows=[];listing,creation=self.store(rows)

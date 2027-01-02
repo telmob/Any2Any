@@ -90,7 +90,7 @@ class RealHTTPEngineTests(unittest.TestCase):
             content=json.loads(puts[0][3])['content']
             self.assertIn('any://o/dest/new2',content)
             self.assertIn('any://f/dest/uploaded-file-1',content)
-            self.assertIn('Attention : collection ou vue intégrée non importée',content)
+            self.assertIn('Warning: inline collection or view not imported',content)
             uploads=[x for x in APIStub.calls if '/files' in x[2]]
             self.assertEqual(uploads[0][3],b'\x89PNG\r\nFake')
         finally:

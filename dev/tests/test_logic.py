@@ -83,7 +83,7 @@ class LogicTests(unittest.TestCase):
                         'type_mappings':[{'key':'page','type_mode':'rename','type_name':'Notes'}]},
               'follow_links':False,'files':False}
         log='\n'.join(simulate(FakeSource(),inv,plan))
-        self.assertIn('TYPE « Pages » → type Anytwo « Notes »',log)
+        self.assertIn('TYPE “Pages” → Anytwo type “Notes”',log)
         plan['target']['type_mappings']=[{'key':'page','type_mode':'existing','type_id':'t-task',
                                           'type_target_name':'Task'}]
         self.assertIn('existing Anytwo type “Task”','\n'.join(simulate(FakeSource(),inv,plan)))
@@ -95,7 +95,7 @@ class LogicTests(unittest.TestCase):
             plan['target']['type_mappings']=mappings
             log='\n'.join(simulate(FakeSource(),inv,plan))
             self.assertIn('TYPE “Pages” → Anytwo Page type',log)
-            self.assertNotIn('TYPE « Pages » → type Anytwo « Pages »',log)
+            self.assertNotIn('TYPE “Pages” → Anytwo type “Pages”',log)
 
     def test_the_box_on_a_type_announces_its_collection(self):
         inv=build_inventory(FakeSource(),'s')
@@ -104,15 +104,15 @@ class LogicTests(unittest.TestCase):
                         'type_mappings':[{'key':'page','type_mode':'rename','type_name':'Pages',
                                           'type_collection':True}]},
               'follow_links':False,'files':False}
-        self.assertIn('collection « Pages » créée à côté du type',
+        self.assertIn('collection “Pages” created next to the type',
                       '\n'.join(simulate(FakeSource(),inv,plan)))
         # The name follows the type as born in Anytwo, not the source.
         plan['target']['type_mappings']=[{'key':'page','type_mode':'rename','type_name':'Notes',
                                           'type_collection':True}]
-        self.assertIn('collection « Notes » créée à côté du type',
+        self.assertIn('collection “Notes” created next to the type',
                       '\n'.join(simulate(FakeSource(),inv,plan)))
         plan['target']['type_mappings']=[{'key':'page','type_mode':'rename','type_name':'Notes'}]
-        self.assertNotIn('créée à côté du type','\n'.join(simulate(FakeSource(),inv,plan)))
+        self.assertNotIn('created next to the type','\n'.join(simulate(FakeSource(),inv,plan)))
 
     def test_the_source_page_type_is_never_mirrored(self):
         from target_types import TypeMirror, effective_mode, is_source_page

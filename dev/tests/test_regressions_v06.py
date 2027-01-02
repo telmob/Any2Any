@@ -121,7 +121,7 @@ class RegressionV06(unittest.TestCase):
             oid=create_object(object(),'sp','Ma page',[],emoji='🌈',icon_warnings=warnings)
         self.assertEqual(oid,'obj2')
         self.assertEqual(call.call_count,2)
-        self.assertIn('Icône emoji non reconnue',warnings[0])
+        self.assertIn('Emoji icon not recognized',warnings[0])
         self.assertIn('icon',call.call_args_list[0].args[2]['initialProperties']['any'])
         self.assertNotIn('icon',call.call_args_list[1].args[2]['initialProperties']['any'])
 

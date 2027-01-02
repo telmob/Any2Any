@@ -46,7 +46,7 @@ class InlineViewTests(unittest.TestCase):
         self.assertEqual(set(entries),{'a','b'})
         self.assertEqual(self.source.reads['b'],1)
         self.assertFalse(problems)
-        self.assertIn('vue intégrée',reasons['b'][0])
+        self.assertIn('inline view',reasons['b'][0])
 
     def test_unchecked_follow_does_not_import_inline_documents(self):
         entries,_,problems=discover_documents(self.source,'src',self.inv,[self.a],{},False)
@@ -104,7 +104,7 @@ class InlineViewTests(unittest.TestCase):
             {'filters':[{'property':'Score','condition':'unknown','value':4}]}]}]}
         entries,_,problems=discover_documents(self.source,'src',self.inv,[self.a],{},True,resolver)
         self.assertEqual(set(entries),{'a'})
-        self.assertIn('non résolus',problems[0][1])
+        self.assertIn('could not be resolved',problems[0][1])
 
     def test_native_envelope_uses_page_host_and_matching_dataview_instance(self):
         instance=instance_id('new-page','block')
@@ -171,7 +171,7 @@ class InlineViewTests(unittest.TestCase):
               'target':{'space_mode':'create','space_name':'Destination','collection_mode':'create','collection_name':'Items'},
               'files':False,'follow_links':True}
         output='\n'.join(simulate(self.source,self.inv,plan))
-        self.assertIn('Document de vue intégrée « B »',output)
+        self.assertIn('Inline view document “B”',output)
         self.assertIn('BILAN : 2 objet(s)',output)
         self.assertNotIn('OBJET : C',output)
 
