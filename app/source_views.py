@@ -4,6 +4,10 @@ from view_conversion import UnsupportedView, empty_anytype_control
 
 MISSING = object()
 
+# A source object the API answers for with “gone”: deleted in Anytype, or
+# never readable. One of them used to cost every view that reads its type.
+GONE_STATUS = (404, 410)
+
 RECENT_WIDGET_TARGETS = {'recent', '_recent', '_recently_edited'}
 
 
@@ -98,6 +102,7 @@ class SourceViews:
         for members in inventory.get('members',{}).values():
             self.items.update({v['id']:v for v in members})
         self.cache={}
+        self.missing=set()
         self.check=lambda:None
         self.read_cached=lambda oid:None
         self.cache_read=lambda oid,doc:None
@@ -112,6 +117,22 @@ class SourceViews:
             self.cache_read(oid,self.docs[oid])
         return self.docs[oid]
 
+    def readable(self,oid):
+        """One source document, or None when the source no longer has it.
+
+        A single object deleted in Anytype used to cost every view that
+        reads its type: the lookup raised and thirty inline views of one
+        import came back as “HTTP 410”. Such a member is skipped and named
+        once, and the view is built from the members that still exist.
+        """
+        try:
+            return self.document(oid)
+        except APIError as exc:
+            if getattr(exc,'status',0) not in GONE_STATUS:
+                raise
+            self.missing.add(str(oid))
+            return None
+
     def type_keys(self,value):
         raw=str(value);keys={raw,raw.removeprefix('type-').removeprefix('ot-')}
         for typ in self.inv['types']:
@@ -121,7 +142,9 @@ class SourceViews:
 
     def resolve(self,doc,block):
         ref=block.get('object_id')
-        host=self.document(ref) if ref else doc
+        host=self.readable(ref) if ref else doc
+        if host is None:
+            raise UnsupportedView('The source of this view no longer exists in Anytype')
         # The referenced object's kind is authoritative, not an inline flag.
         collection=(host.get('type_internal_key')=='collection' or host.get('type')=='collection')
         if not ref and block.get('is_collection'):collection=True
@@ -142,7 +165,8 @@ class SourceViews:
                 if str(item.get('type')) in types:
                     ids.append(oid);continue
                 if source.get('properties'):
-                    detail=self.document(oid)
+                    detail=self.readable(oid)
+                    if detail is None:continue
                     if any(source_value(detail,p,item) is not MISSING for p in source['properties']):ids.append(oid)
         views=block.get('views')
         if views is None:
@@ -156,7 +180,8 @@ class SourceViews:
         for oid in ids:
             self.check()
             if oid not in self.items:
-                detail=self.document(oid)
+                detail=self.readable(oid)
+                if detail is None:continue
                 self.items[oid]={'id':oid,'name':str((detail.get('properties') or {}).get('name') or oid),
                                  'type':detail.get('type') or 'page','raw':detail}
             detail=None
@@ -164,7 +189,8 @@ class SourceViews:
                 filters=[node for node in view.get('filters') or [] if not empty_anytype_control(node)]
                 if not filters:
                     result.append(oid);break
-                if detail is None:detail=self.document(oid)
+                if detail is None:detail=self.readable(oid)
+                if detail is None:break
                 if all(matches_filter(n,detail,self.items[oid]) for n in filters):
                     result.append(oid);break
         return result
