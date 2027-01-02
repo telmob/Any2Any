@@ -336,5 +336,5 @@ def create_saved_views(api, sid, host_id, block, source_host, members, converter
     if any(any(k in v for k in ('card_size', 'hide_icon', 'groups', 'object_orders', 'wrap_content', 'alternate_rows', 'cover_property', 'end_property', 'default_type_id', 'default_template_id')) for v in block.get('views', [])):
         issues.add('Visual settings and manual view order archived, not applied to the Anytwo client')
     for message in failed:
-        issues.add('Vue non convertie : ' + message)
+        issues.add('View not converted: ' + message)
     return root_id, failed
