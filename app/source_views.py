@@ -133,7 +133,7 @@ class SourceViews:
             source=host.get('query_source')
             if not isinstance(source,dict) and host.get('kind')=='object_type':
                 key=host.get('internal_key')
-                if not key:raise UnsupportedView('Identifiant interne du type source absent')
+                if not key:raise UnsupportedView('Source type internal key missing')
                 source={'types':[key]}
             if not isinstance(source,dict):raise UnsupportedView('View source not determined')
             types=set().union(*(self.type_keys(t) for t in source.get('types',[])))
