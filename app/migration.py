@@ -34,7 +34,8 @@ from anytwo_backend import (
                          create_space, create_collection, create_object, list_columns,
                          add_column, set_column_value, set_markdown, append_markdown,
                          attach_file, get_file_info, create_editor_block, add_membership,
-                         delete_column, target_write, local_get, owner_path, _segment)
+                         delete_column, target_write, local_get, owner_path, _segment,
+                         dress_collection)
 from chat_archives import histories as chat_histories, markdown as chat_markdown
 from page_text import page_text, notice, activate, language
 from logic import identify_links, INTRINSIC_PROPERTIES, is_conversation, INLINE_MENTION_RE
@@ -58,6 +59,14 @@ KNOWN_UNSUPPORTED = {
     'bookmark': 'Bookmark enrichi',
 }
 FILE_TYPES = {'image', 'file', 'video', 'audio', 'pdf'}
+# A mini app collection the import fills: its own glyph, read in the client
+# next to the collections this import creates. The app installs them without
+# one, and "Projects" reads better as a board than as the folder its type
+# wears.
+APP_COLLECTION_GLYPHS = {'project': 'folder-kanban', 'person': 'users',
+                         'contact': 'contact', 'organization': 'building',
+                         'area': 'map', 'bookmark_folder': 'bookmark'}
+
 # The destination bin is a collection with a literal id, filed like any other.
 BIN_COLLECTION = 'bin'
 BIN_NOTICE = {'archived': 'Archived at the source: filed into the Anytwo bin',
@@ -1515,6 +1524,18 @@ class Engine(ResumeSupport):
         # into that object, and only the rest reaches the page of its own.
         pending = [row for row in pending if not self.reattach_file(row)]
         self.report['orphan_files_pending'] = len(pending)
+        # A file is called orphaned only against the objects that finished.
+        # An import cut short — a timeout on the local API — leaves objects
+        # unimported, and a file of theirs has no owner to go back into yet.
+        unfinished = sum(1 for oid, row in self.results.items()
+                         if oid != 'orphan-files'
+                         and str(row.get('status') or '') in ('pending', 'partial', 'error'))
+        self.report['orphan_files_unfinished_owners'] = unfinished
+        if pending and unfinished:
+            self.general_warnings.add(
+                'Files without an object: ' + str(unfinished) + ' object(s) did not finish, '
+                'so a file of theirs is listed here instead of inside them; '
+                'resume the import to put them back')
         if not pending or not self.plan.get('orphan_files', True):
             # With the option off the count is still reported: the dry run and
             # the report say how many the source holds without writing one.
@@ -1588,6 +1609,7 @@ class Engine(ResumeSupport):
         if existing:
             cid=existing
             self.existing_collections.add(cid)
+            self.dress_collection(cid, key, name)
             if self.journal:
                 self.journal.put('create:collections', key, {'state':'done','value':cid})
         else:
@@ -1613,6 +1635,29 @@ class Engine(ResumeSupport):
             label=str(name or self.type_names.get(text) or text)
             glyph=glyph_for(text, label, str(self.type_layouts.get(text) or ''))
         return icon_cid(glyph) if glyph else ''
+
+    def dress_collection(self, cid, key, name):
+        """A destination collection the import fills, but without an icon.
+
+        A collection the space already had is never renamed and never
+        refilled by the import. An empty icon is not a choice it made,
+        though: the mini apps install Projects, People, Organisations,
+        Contact, Areas and Bookmark folders with none, and the sidebar
+        then shows a row of identical squares next to the collections
+        this import created with their glyph.
+        """
+        if not self.plan.get('collection_icons', True):
+            return False
+        xkey = next((x for x, row in (getattr(self, 'app_collections', {}) or {}).items()
+                     if str((row or {}).get('id') or '') == str(cid)), '')
+        glyph = APP_COLLECTION_GLYPHS.get(str(xkey).casefold())
+        mark = icon_cid(glyph) if glyph else self.collection_icon(key, name)
+        try:
+            return dress_collection(self.target, self.dest_sid, cid, mark)
+        except (APIError, TypeError, ValueError, KeyError) as exc:
+            self.general_warnings.add('Icon not added to the collection “' + str(name)
+                                      + '”: ' + str(exc))
+            return False
 
     def collection_icon(self, key, name):
         """Icon envelope for a collection this import creates.
