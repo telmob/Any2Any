@@ -17,6 +17,20 @@ def fingerprint(value):
                                     separators=(',', ':')).encode()).hexdigest()
 
 
+def record_owner(owner):
+    """The key the destination record uses for a property owner.
+
+    A write names the owner of a column carried by a type with a `type:`
+    prefix — the route needs it to tell a type from a collection — but the
+    object's record keys the same values by the bare type id. Writing the
+    prefixed form into the expected snapshot made the resume see a change
+    the user never made, and 692 pages of one import kept their columns and
+    lost their whole text.
+    """
+    text = str(owner)
+    return text[5:] if text.startswith('type:') else text
+
+
 def object_values(record):
     ignored = {'id','author','createdAt','modifiedAt','modifiedBy','spaceId'}
     result = {k:deepcopy(v) for k,v in record.items() if not k.startswith('_') and k not in ignored}
@@ -355,6 +369,47 @@ class ResumeSupport:
                                    for row in data.get('records',[])),key=lambda row:row['id'])
         return state
 
+    def reconcile(self, oid, row, snapshot, expected=None):
+        """Accept a difference this import itself wrote; protect anything else.
+
+        The guard exists for the user's own edits. A value the destination
+        stores in a shape of its own is not one of them, and neither is a
+        column this import has just written. The comparison forgives
+        exactly the fields written on this object and nothing else: a
+        changed body, a new column, a renamed page still stop the resume.
+        """
+        expected = expected if expected is not None else (row.get('expected') or {})
+        if set(snapshot) != set(expected):
+            return False
+        if snapshot.get('content') != expected.get('content'):
+            return False
+        if snapshot.get('views') != expected.get('views'):
+            return False
+        written = {(record_owner(owner), str(prop)) for owner, prop in row.get('written', [])}
+
+        def flatten(values):
+            flat = {}
+            for owner, fields in (values or {}).items():
+                if isinstance(fields, dict):
+                    for prop, value in fields.items():
+                        flat[(record_owner(owner), str(prop))] = value
+                else:
+                    flat[(record_owner(owner), '')] = fields
+            return flat
+
+        actual = flatten(snapshot.get('record'))
+        stored = flatten(expected.get('record'))
+        for field in set(actual) | set(stored):
+            if actual.get(field) == stored.get(field):
+                continue
+            if field not in written:
+                return False
+        row['expected'] = snapshot
+        self.journal.put('pages', oid, row)
+        resume = self.report.setdefault('resume', {})
+        resume['reconciled'] = resume.get('reconciled', 0) + 1
+        return True
+
     def protect_page(self, oid):
         self._skip.add(oid)
         self.results[oid]['issues'].add('Destination object changed since import: manual changes preserved; resume not applied')
@@ -365,9 +420,11 @@ class ResumeSupport:
         if not self.journal:return True
         if oid in self._skip:return False
         row=self._saved_pages.get(oid)
-        if row and row.get('expected') and self.target_snapshot(oid)!=row['expected']:
-            self.protect_page(oid)
-            return False
+        if row and row.get('expected'):
+            snapshot=self.target_snapshot(oid)
+            if snapshot!=row['expected'] and not self.reconcile(oid,row,snapshot):
+                self.protect_page(oid)
+                return False
         return True
 
     def prepare_page(self, oid):
@@ -397,18 +454,19 @@ class ResumeSupport:
             candidates=[deepcopy(expected)]
             if expected and row.get('pending_property'):
                 owner, prop, value = row['pending_property']
-                expected['record'].setdefault(owner, {})[prop] = canonical(value)
+                expected['record'].setdefault(record_owner(owner), {})[prop] = canonical(value)
                 candidates.append(deepcopy(expected))
             if expected and 'pending_content' in row:
                 expected['content']=row['pending_content']
                 candidates.append(expected)
-            if expected and snapshot not in candidates:
+            if expected and snapshot not in candidates and not self.reconcile(oid,row,snapshot,expected):
                 self.protect_page(oid)
                 return
         previous_pending = row.get('pending_refs', []) if row else []
         row = {'source':self._source_entries[oid], 'document':self._source_docs[oid],
                'source_hash':self.page_hash(oid), 'complete':False, 'expected':snapshot,
-               'memberships':sorted(self.memberships.get(oid, set())), 'pending_refs':previous_pending, 'issues':[]}
+               'memberships':sorted(self.memberships.get(oid, set())), 'pending_refs':previous_pending,
+               'written':[], 'issues':[]}
         self._saved_pages[oid] = row
         self.journal.put('pages', oid, row)
 
@@ -420,7 +478,11 @@ class ResumeSupport:
             self.journal.put('pages', oid, row)
         self.watched(lambda:operation(api, sid, target_id, owner, prop, value))
         if row:
-            row['expected']['record'].setdefault(owner, {})[prop] = canonical(value)
+            key = record_owner(owner)
+            row['expected']['record'].setdefault(key, {})[prop] = canonical(value)
+            written = row.setdefault('written', [])
+            if [key, str(prop)] not in written:
+                written.append([key, str(prop)])
             row.pop('pending_property', None)
             self.journal.put('pages', oid, row)
 
