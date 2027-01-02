@@ -100,7 +100,7 @@ def ui_clause(converter,node,identity,*,inactive=False):
     elif fmt=='date':
         if node.get('include_time') or form.get('type')=='datetime':raise UnsupportedView('Filter with a time cannot be carried into an inline view')
         operator={'equal':'is','not_equal':'is-not','greater':'after','greater_or_equal':'on-or-after'}.get(op)
-        if operator is None:raise UnsupportedView('Condition date non transposable en ligne')
+        if operator is None:raise UnsupportedView('Date condition cannot be expressed in an inline view')
         condition={'kind':'date','operator':operator,'value':converter.value(value,spec,form)['$date'][:10]}
     else:raise UnsupportedView('Filter format cannot be carried into an inline view: '+str(fmt))
     return {'id':identity,'propertyId':prop,'condition':condition}
