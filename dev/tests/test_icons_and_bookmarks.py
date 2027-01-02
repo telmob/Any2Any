@@ -167,5 +167,98 @@ class BookmarkTitleUrlTests(unittest.TestCase):
             self.assertIsNone(url_in_text(name))
 
 
+class DressTests(unittest.TestCase):
+    """An icon is added where there is none, and never over one."""
+
+    def backend(self, record):
+        reads = []
+        writes = []
+
+        def get(port, path, **kw):
+            reads.append(path)
+            return dict(record)
+
+        def write(api, path, body, **kw):
+            writes.append((path, body))
+            record.update(body)
+            return {}
+
+        return get, write, reads, writes
+
+    def test_a_type_without_an_icon_is_dressed(self):
+        record = {'id': 't1', 'name': 'Profile'}
+        get, write, reads, writes = self.backend(record)
+        api = Mock(port=1)
+        with patch('anytwo_backend.local_get', side_effect=get), \
+             patch('anytwo_backend.target_write', side_effect=write):
+            self.assertTrue(anytwo_backend.dress_type(api, 'd', 't1', icon_cid('user')))
+        self.assertEqual(writes[0][1], {'iconCid': icon_cid('user')})
+
+    def test_a_type_that_has_an_icon_keeps_it(self):
+        record = {'id': 't1', 'iconCid': icon_cid('book')}
+        get, write, reads, writes = self.backend(record)
+        api = Mock(port=1)
+        with patch('anytwo_backend.local_get', side_effect=get), \
+             patch('anytwo_backend.target_write', side_effect=write):
+            self.assertFalse(anytwo_backend.dress_type(api, 'd', 't1', icon_cid('user')))
+        self.assertEqual(writes, [])
+
+    def test_a_collection_without_an_icon_is_dressed(self):
+        record = {'id': 'c1', 'name': 'People'}
+        get, write, reads, writes = self.backend(record)
+        api = Mock(port=1)
+        with patch('anytwo_backend.local_get', side_effect=get), \
+             patch('anytwo_backend.target_write', side_effect=write):
+            self.assertTrue(anytwo_backend.dress_collection(api, 'd', 'c1', icon_cid('users')))
+        self.assertEqual(writes[0][1], {'iconCid': icon_cid('users')})
+
+    def test_an_empty_icon_writes_nothing(self):
+        record = {'id': 'c1'}
+        get, write, reads, writes = self.backend(record)
+        api = Mock(port=1)
+        with patch('anytwo_backend.local_get', side_effect=get), \
+             patch('anytwo_backend.target_write', side_effect=write):
+            self.assertFalse(anytwo_backend.dress_collection(api, 'd', 'c1', ''))
+        self.assertEqual(writes, [])
+
+    def test_the_mini_app_collections_have_their_own_glyph(self):
+        from migration import APP_COLLECTION_GLYPHS
+        self.assertEqual(APP_COLLECTION_GLYPHS['person'], 'users')
+        self.assertEqual(APP_COLLECTION_GLYPHS['organization'], 'building')
+        for glyph in APP_COLLECTION_GLYPHS.values():
+            self.assertTrue(glyph and glyph == glyph.lower())
+
+
+class AdoptedTypeTemplateTests(unittest.TestCase):
+    """An adopted type is given a template only when it has none."""
+
+    def templates(self, default):
+        from anytype_templates import Templates
+        engine = Mock()
+        engine.target = Mock(port=1)
+        engine.dest_sid = 'd'
+        engine.mirror_handle = lambda key: 'profile'
+        rows = Templates(engine)
+        rows.engine = engine
+        return rows, engine, default
+
+    def test_an_adopted_type_without_a_default_template_wants_one(self):
+        rows, engine, _ = self.templates('')
+        with patch('anytype_templates.type_default_template', return_value=''):
+            self.assertTrue(rows.adopted_without_template('contact', 'profile'))
+
+    def test_an_adopted_type_that_already_opens_on_one_is_left_alone(self):
+        rows, engine, _ = self.templates('tpl')
+        with patch('anytype_templates.type_default_template', return_value='tpl'):
+            self.assertFalse(rows.adopted_without_template('contact', 'profile'))
+
+    def test_a_destination_that_refuses_the_read_adds_nothing(self):
+        rows, engine, _ = self.templates('')
+        with patch('anytype_templates.type_default_template',
+                   side_effect=APIError('no', 500)):
+            self.assertFalse(rows.adopted_without_template('contact', 'profile'))
+        self.assertTrue(any('adopted type' in note for note in rows.warnings))
+
+
 if __name__ == '__main__':
     unittest.main()
