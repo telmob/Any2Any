@@ -39,7 +39,7 @@ def histories(source, sid):
         else:raise APIError('Historique trop volumineux : '+item_name(row))
         messages=[m for batch in reversed(pages) for m in batch]
         if isinstance(expected,int) and expected!=len(messages):
-            raise APIError('Inconsistent message count: '+item_name(row)+' ; relancez la lecture.')
+            raise APIError('Inconsistent message count: '+item_name(row)+'; read it again.')
         result.append({'id':cid,'name':item_name(row),'messages':messages,'warnings':warnings})
     return result
 
