@@ -161,9 +161,11 @@ def declare_type_body(api, sid, type_handle):
     type carries a `body` part holding the `editor_blocks` dataset, and the
     parts route accepts exactly that part on a type this import created.
     Without it an imported note arrives with its columns and an empty page.
+    Returns True when the type declares the body afterwards, whether it
+    already did or the part was added here.
     """
     if 'editor_blocks' in type_datasets(api, sid, type_handle):
-        return False
+        return True
     target_write(api, f'/spaces/{_segment(sid)}/types/{_segment(type_handle)}/parts',
                  {'key': 'body', 'name': 'Body', 'ui': {'type': 'document'},
                   'datasets': [{'key': 'editor_blocks', 'module': 'editor',
