@@ -1609,7 +1609,7 @@ class Engine(ResumeSupport):
         if existing:
             cid=existing
             self.existing_collections.add(cid)
-            self.dress_collection(cid, key, name)
+            self.dress_existing_collection(cid, key, name)
             if self.journal:
                 self.journal.put('create:collections', key, {'state':'done','value':cid})
         else:
@@ -1636,7 +1636,7 @@ class Engine(ResumeSupport):
             glyph=glyph_for(text, label, str(self.type_layouts.get(text) or ''))
         return icon_cid(glyph) if glyph else ''
 
-    def dress_collection(self, cid, key, name):
+    def dress_existing_collection(self, cid, key, name):
         """A destination collection the import fills, but without an icon.
 
         A collection the space already had is never renamed and never
