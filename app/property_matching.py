@@ -83,13 +83,17 @@ def review(engine,entries,docs,member_cols,metadata):
         if spec.get('format')=='date' and date_has_time(value):form['type']='datetime'
         restrictions=spec.get('object_types') or []
         if restrictions and spec.get('format')=='objects':
+            # Same handles as the column the engine writes, or the reuse
+            # decision compares a restricted source property against an
+            # unrestricted destination one and never matches it.
             targets=[]
             for source_type in restrictions:
                 restricted_key=str(source_type).removeprefix('type-').removeprefix('ot-')
                 typ=next((t for t in engine.inv.get('types',[]) if restricted_key in (t.get('key'),t.get('id'),t.get('name'))),{})
-                target_id=engine.col_cache.get('type:'+(typ.get('key') or restricted_key))
-                if target_id:targets.append(target_id)
-            if len(targets)==len(restrictions):form['relation']={'targetTypes':targets}
+                handle=engine.relation_target(typ.get('key') or restricted_key,
+                                              typ.get('name') or restricted_key)
+                if handle and handle not in targets:targets.append(handle)
+            if targets:form['relation']={'targetTypes':targets}
         token=identity(key,name,kind,form)
         previous=groups[cid].get(token)
         if previous and previous['form'].get('type')=='datetime':form['type']='datetime'
