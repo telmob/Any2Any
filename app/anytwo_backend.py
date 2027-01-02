@@ -31,6 +31,7 @@ __all__=[
     'local_get','local_binary','unwrap_list','owner_path','_segment','set_space_icon',
     'create_template','set_default_template','set_type_default_template',
     'account_favorites_dataset','read_dataset_records','add_account_favorites',
+    'type_datasets','declare_type_body','declare_object_body',
 ]
 
 
@@ -141,6 +142,46 @@ def dress_type(api, sid, type_handle, icon):
     target_write(api, f'/spaces/{_segment(sid)}/types/{_segment(type_handle)}',
                  {'iconCid': str(icon)}, method='PATCH')
     return str(type_record(api, sid, type_handle).get('iconCid') or '') == str(icon)
+
+
+def type_datasets(api, sid, type_handle):
+    """The dataset keys a destination type declares."""
+    rows = unwrap_list(local_get(api.port,
+        f'/v1/spaces/{_segment(sid)}/types/{_segment(type_handle)}/datasets', timeout=12),
+        'datasets')
+    return {str(row.get('key') or '') for row in rows if isinstance(row, dict)}
+
+
+def declare_type_body(api, sid, type_handle):
+    """Give a created type the body part, without which its objects hold no text.
+
+    Measured against the destination on 2027-01-02: a type created through
+    the types route declares no dataset at all, and every markdown write on
+    one of its objects comes back `dataset.not_declared`. The built-in Page
+    type carries a `body` part holding the `editor_blocks` dataset, and the
+    parts route accepts exactly that part on a type this import created.
+    Without it an imported note arrives with its columns and an empty page.
+    """
+    if 'editor_blocks' in type_datasets(api, sid, type_handle):
+        return False
+    target_write(api, f'/spaces/{_segment(sid)}/types/{_segment(type_handle)}/parts',
+                 {'key': 'body', 'name': 'Body', 'ui': {'type': 'document'},
+                  'datasets': [{'key': 'editor_blocks', 'module': 'editor',
+                                'idRule': 'auto'}]})
+    return 'editor_blocks' in type_datasets(api, sid, type_handle)
+
+
+def declare_object_body(api, sid, oid):
+    """Let one object hold a body when its own type declares none.
+
+    The repair the destination itself names in `dataset.not_declared`: the
+    built-in Page type is added to the object as a declaring type, and the
+    body write that just failed goes through. Used for an object whose type
+    the import adopted — such a type belongs to the space, and nothing of it
+    is changed here.
+    """
+    target_write(api, f'/spaces/{_segment(sid)}/properties/{_segment(oid)}/type/page', None)
+    return True
 
 
 def dress_collection(api, sid, cid, icon):
