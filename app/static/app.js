@@ -630,7 +630,7 @@ function renderFinalReport(report){
     if(!(col.issues||[]).length)continue;
     const line=document.createElement('p');line.className='report-issue';
     // The prefix is one node so the quotes can follow each language's spacing.
-    line.append(document.createTextNode('Collection « '+col.name+' » :'),document.createTextNode(' '));
+    line.append(document.createTextNode('Collection “'+col.name+'”:'),document.createTextNode(' '));
     (col.issues||[]).forEach((issue,index)=>{
       if(index)line.append(document.createTextNode(' ; '));
       const part=document.createElement('span');part.textContent=issue;line.append(part);
@@ -795,7 +795,7 @@ function bindEvents(){
   $('import-into-collection').addEventListener('change',updateCollectionDestination);
   $('test-btn').addEventListener('click',simulate);
   $('import-btn').addEventListener('click',startImport);
-  $('export-report').addEventListener('click',()=>{if(!S.lastReport)return;const blob=new Blob([JSON.stringify(S.lastReport,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='bilan-import-anytype-anytwo.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+  $('export-report').addEventListener('click',()=>{if(!S.lastReport)return;const blob=new Blob([JSON.stringify(S.lastReport,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='anytype-to-anytwo-import-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
   $('close-log').addEventListener('click',()=>{if(S.importRunning)return toast('Use “Stop and resume later” to interrupt this import.');closeLog();});$('stop-log').addEventListener('click',closeLog);
 }
 (async function init(){bindEvents();try{await loadConfig();await runChecks();}catch(e){
