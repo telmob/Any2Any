@@ -2172,6 +2172,13 @@ class Engine(ResumeSupport):
         else:
             source=host.get('query_source')
             if host.get('kind')=='object_type':source={'types':[host.get('internal_key')]}
+            if isinstance(source,dict) and source.get('properties') and not source.get('types'):
+                # An Anytype set built on a relation — `type` above all — asks
+                # for every object that carries it. Saying so in the page beats
+                # the word "composite": the user can see which set it was.
+                raise UnsupportedView('Anytype set built on the relation '
+                    +', '.join('\u201c'+str(p)+'\u201d' for p in source['properties'])
+                    +': the destination view reads a collection, and this one has no members of its own')
             if not isinstance(source,dict) or len(source.get('types',[]))!=1 or source.get('properties'):
                 raise UnsupportedView('Composite inline view source cannot be represented without an artificial collection')
             key=str(source['types'][0]).removeprefix('type-').removeprefix('ot-')
