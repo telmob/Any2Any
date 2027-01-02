@@ -363,6 +363,19 @@ def icon_file_id(icon):
     return icon.get('file') or icon.get('object_id') or None
 
 
+def url_in_text(text):
+    """The URL an Anytype bookmark keeps in its title when it has no property.
+
+    Some bookmarks reach the destination with their link only in the name,
+    quotes included: such an object would land in the Bookmarks app without
+    a card. The name is read as a URL when the whole of it is one.
+    """
+    value = str(text or '').strip().strip('"\u201c\u201d\u00ab\u00bb\'').strip()
+    if value.startswith(('https://', 'http://')) and ' ' not in value:
+        return value
+    return None
+
+
 def bookmark_url(doc):
     props = doc.get('properties') or {}
     for mapping in (props, doc):
@@ -2896,7 +2909,7 @@ class Engine(ResumeSupport):
             if not is_bookmark(entries[oid],doc):
                 doc=hydrate_bookmark_blocks(doc,self.source,self.sid,self.names)
             if is_bookmark(entries[oid],doc):
-                url=bookmark_url(doc)
+                url=bookmark_url(doc) or url_in_text(r['name'])
                 markdown=''
                 if url and oid in self.native_bookmarks:
                     # A native bookmark draws its own card: the URL is a value
