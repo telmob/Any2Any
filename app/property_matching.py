@@ -1,4 +1,4 @@
-"""Explicit, collection-wide reuse choices for pre-existing Anytype targets."""
+"""Collection-wide reuse choices for pre-existing targets, decided without a screen."""
 from copy import deepcopy
 import json
 
@@ -36,13 +36,33 @@ def validate(group,choices):
     return choices
 
 
-def review(engine,entries,docs,member_cols,metadata):
-    """Use already-read documents and resolved owners: no second source scan.
+def automatic(group):
+    """Decide the reuse of every property without asking the screen.
 
-    Called before defining or writing properties. Page creation is resumable and
-    may already have happened; stopping here uses the normal partial-report path.
+    Exactly the default the confirmation dialog used to show: a destination
+    property is reused when it is the only candidate for the source property
+    AND no other source property of the collection competes for it. Everything
+    else is created, with the suffix (Anytype) when the name is already taken.
     """
-    if not getattr(engine,'review_properties',None) or not engine.existing_collections:return
+    rows=[row for row in group['properties'] if not row.get('locked')]
+    counts={}
+    for row in rows:
+        for candidate in row['candidates']:counts[candidate['id']]=counts.get(candidate['id'],0)+1
+    choices={}
+    for row in rows:
+        single=row['candidates'][0]['id'] if len(row['candidates'])==1 else None
+        choices[row['key']]=single if single and counts.get(single)==1 else None
+    return choices
+
+
+def review(engine,entries,docs,member_cols,metadata):
+    """Settle, per existing collection, which destination properties are reused.
+
+    Uses already-read documents and resolved owners: no second source scan, and
+    no screen either — the choices are decided by `automatic`. Called before
+    defining or writing properties.
+    """
+    if not getattr(engine,'existing_collections',None):return
     from migration import (custom_properties,source_format,declared_column_shape,
                            date_has_time,is_bookmark,creation_date_property,
                            internal_property)
@@ -134,8 +154,7 @@ def review(engine,entries,docs,member_cols,metadata):
         rows.sort(key=lambda row:(not bool(row['candidates'] or row['locked']),row['name'].casefold(),row['key']))
         group={'collection_id':cid,'collection_name':names.get(cid) or cid,'properties':rows}
         if all(row['locked'] for row in rows):continue
-        choices=validate(group,engine.review_properties(group))
-        engine._property_choices[cid]=choices
+        engine._property_choices[cid]=validate(group,automatic(group))
 
 
 def suffix(name,columns):

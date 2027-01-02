@@ -18,13 +18,13 @@ def histories(source, sid):
             if cursor is not None:path+='&before='+quote(cursor,safe='')
             payload=source.request(path)
             if not isinstance(payload,dict) or not isinstance(payload.get('messages'),list):
-                raise APIError('Historique de chat non reconnu : '+item_name(row))
+                raise APIError('Chat history not recognized: '+item_name(row))
             if expected is None:expected=payload.get('message_count')
             warnings.extend(str(v) for v in payload.get('warnings',[]))
             batch=[]
             for message in payload['messages']:
                 if not isinstance(message,dict) or not message.get('id'):
-                    raise APIError('Message de chat sans identifiant : '+item_name(row))
+                    raise APIError('Chat message without an id: '+item_name(row))
                 mid=message['id']
                 if mid in seen:
                     if seen[mid]!=message:raise APIError('History changed while reading: '+item_name(row))
@@ -46,7 +46,7 @@ def histories(source, sid):
 
 def stamp(value):
     try:return datetime.fromisoformat(str(value).replace('Z','+00:00')).strftime('%d/%m/%Y %H:%M:%S %z')
-    except ValueError:return str(value or 'Date inconnue')
+    except ValueError:return str(value or 'Unknown date')
 
 
 def label(value):
@@ -91,7 +91,7 @@ def markdown(history, files, load_file, issues, rewrite=lambda text:text, object
                 uri=load_file(fid,name,None);name=getattr(uri,'name',name)
                 body.append(image_markdown(uri,name) if kind=='image' else file_html(uri,name))
             except (APIError,ValueError) as exc:
-                issues.add('Pièce jointe de chat indisponible : '+str(exc));body.append(page_text('chat.attachment_unavailable',name=label(name)))
+                issues.add('Chat attachment unavailable: '+str(exc));body.append(page_text('chat.attachment_unavailable',name=label(name)))
         if message.get('reactions'):
             body.append(page_text('chat.reactions',**{'list':' · '.join(label(k)+' '+str(v if isinstance(v,int) else len(v)) for k,v in message['reactions'].items())}))
         quoted='\n>\n'.join('\n'.join('> '+line for line in part.split('\n')) for part in body)

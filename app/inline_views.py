@@ -57,13 +57,13 @@ def ui_clause(converter,node,identity,*,inactive=False):
                 'number':'number', 'date':'date', 'select':'choice',
                 'multi_select':'choice', 'objects':'choice'}.get(fmt)
         if kind is None:
-            raise UnsupportedView('Filtre vide non transposable en ligne : '+str(fmt))
+            raise UnsupportedView('Empty filter cannot be carried into an inline view: '+str(fmt))
         condition = {'kind':kind, 'operator':'empty' if op=='empty' else 'not-empty'}
         condition.update({'values':[]} if kind=='choice' else {'value':''})
         return {'id':identity, 'propertyId':prop, 'condition':condition}
     if fmt in ('text','url','email','phone'):
         operator={'equal':'is','not_equal':'is-not','contains':'contains','not_contains':'does-not-contain'}.get(op)
-        if operator is None:raise UnsupportedView('Condition texte non transposable dans une vue en ligne')
+        if operator is None:raise UnsupportedView('Text condition cannot be carried into an inline view')
         if not isinstance(value,str) or (not inactive and not value.strip()):raise UnsupportedView('Empty text filter ignored by the Inline view client')
         condition={'kind':'text','operator':operator,'value':str(value)}
     elif fmt=='number':
@@ -79,7 +79,7 @@ def ui_clause(converter,node,identity,*,inactive=False):
     elif fmt in ('select','multi_select','objects'):
         operator={'in':'contains','not_in':'does-not-contain','all_in':'is',
                   'equal':'is','not_equal':'is-not'}.get(op)
-        if operator is None:raise UnsupportedView('Filtre de liste non transposable dans une vue en ligne')
+        if operator is None:raise UnsupportedView('List filter cannot be carried into an inline view')
         values=converter.value(value,spec,form)
         if op in ('equal','not_equal'):
             values = values if isinstance(values,list) else [values]
@@ -98,11 +98,11 @@ def ui_clause(converter,node,identity,*,inactive=False):
                     for i,v in enumerate(values)]}
         condition={'kind':'choice','operator':operator,'values':values}
     elif fmt=='date':
-        if node.get('include_time') or form.get('type')=='datetime':raise UnsupportedView('Filtre avec heure non transposable en ligne')
+        if node.get('include_time') or form.get('type')=='datetime':raise UnsupportedView('Filter with a time cannot be carried into an inline view')
         operator={'equal':'is','not_equal':'is-not','greater':'after','greater_or_equal':'on-or-after'}.get(op)
         if operator is None:raise UnsupportedView('Condition date non transposable en ligne')
         condition={'kind':'date','operator':operator,'value':converter.value(value,spec,form)['$date'][:10]}
-    else:raise UnsupportedView('Format de filtre non transposable en ligne : '+str(fmt))
+    else:raise UnsupportedView('Filter format cannot be carried into an inline view: '+str(fmt))
     return {'id':identity,'propertyId':prop,'condition':condition}
 
 
@@ -135,7 +135,7 @@ def inline_records(converter,block,scope,instance,issues,*,native_layouts=False)
             for column in view.get('columns',[]):
                 if column.get('hidden') or column.get('property')=='name':continue
                 try:visible.append(ui_field(converter,column['property'])[0])
-                except UnsupportedView:issues.add('Colonne de vue en ligne non disponible : '+str(column.get('property')))
+                except UnsupportedView:issues.add('Inline view column unavailable: '+str(column.get('property')))
             settings.update(visible=visible,pageSize=10)
             if native_layouts:
                 group = view.get('group_settings')
@@ -148,7 +148,7 @@ def inline_records(converter,block,scope,instance,issues,*,native_layouts=False)
                 issues.add('Inline view layout converted to a list: '+layout)
                 layout='list'
             if view.get('group_by') and (not native_layouts or layout != 'board'):
-                raise UnsupportedView('Regroupement non pris en charge par cette disposition en ligne')
+                raise UnsupportedView('Grouping is not supported by this inline layout')
             records.append({'id':instance+'.list' if not records else instance+'.view-'+str(index),
                 'dataview':instance,'name':view.get('name') or 'Anytype view','pos':f'a{index:06d}',
                 'layout':layout,'query':query,'layoutSettings':settings, **({'icon':view['icon']} if view.get('icon') else {})})

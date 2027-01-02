@@ -161,7 +161,7 @@ def image_width(block, imported, issues):
         if 0<value<=1:
             # Anytwo persists pixels only. Use a stable page-width reference,
             # not intrinsic file dimensions (which describe a different scale).
-            issues.add('Largeur relative d’image approximée sur une largeur de bloc de référence de 720 px')
+            issues.add('Relative image width approximated against a 720 px reference block width')
             return max(96,round(720*value))
         if 1<value<=2400:return max(96,round(value))
     except (ValueError,TypeError,OverflowError):pass

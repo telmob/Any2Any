@@ -4,10 +4,10 @@
  function el(tag,text,parent){const n=document.createElement(tag);if(text)n.textContent=t(text);if(parent)parent.append(n);return n;}
  const types={collection:['🗂','Collection'],bookmark:['🔖','Bookmark'],page:['📄','Page'],template:['📋','Template'],file:['📎','File'],chat:['💬','Chat']};
  function path(reason,name,kind="Page"){
-  const rules=[[/^Sélectionné via l’espace « (.*) »$/,'Space'],[/^Sélectionné via la collection « (.*) »$/,'Collection'],[/^Sélectionné via le type « (.*) »$/,'Type'],[/^Document de la vue intégrée de « (.*) »$/,'View in page'],[/^Lié à « (.*) »$/,'Page linked from'],[/^Template du type source « (.*) »$/,'Type template']];
-  for(const [rx,label] of rules){const match=reason.match(rx);if(match)return t(label)+' « '+match[1]+' » > '+t(kind)+' « '+name+' »';}
-  const labels={'Sélectionné individuellement':'Direct selection','Complete links from a previous import':'Resume links','Option archive des chats de l’espace source':'Chat archive','Lié indirectement à la sélection':'Indirect link'};
-  return t(labels[reason]||reason)+' > '+t(kind)+' « '+name+' »';
+  const rules=[[/^Selected through the space “(.*)”$/,'Space'],[/^Selected through the collection “(.*)”$/,'Collection'],[/^Selected through the type “(.*)”$/,'Type'],[/^Document of the inline view of “(.*)”$/,'View in page'],[/^Linked from “(.*)”$/,'Page linked from'],[/^Template of source type “(.*)”$/,'Type template']];
+  for(const [rx,label] of rules){const match=reason.match(rx);if(match)return t(label)+' “'+match[1]+'” > '+t(kind)+' “'+name+'”';}
+  const labels={'Selected individually':'Direct selection','Complete links from a previous import':'Resume links','Chat archive option of the source space':'Chat archive','Linked indirectly to the selection':'Indirect link'};
+  return t(labels[reason]||reason)+' > '+t(kind)+' “'+name+'”';
  }
  function items(report){
   const rows=(report.objects||[]).map(row=>({...row,issues:[...(row.issues||[])],errors:[...(row.errors||[])]}));

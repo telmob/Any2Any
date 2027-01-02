@@ -268,7 +268,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         if path == '/':
             path = '/index.html'
-        if path in ('/index.html', '/app.js', '/style.css', '/pair.html', '/pair.js', '/import-data.js', '/report.js', '/privacy.js', '/property-matching.js', '/anytwo-logo.png', '/anytype-logo.svg'):
+        if path in ('/index.html', '/app.js', '/style.css', '/pair.html', '/pair.js', '/import-data.js', '/report.js', '/privacy.js', '/anytwo-logo.png', '/anytype-logo.svg'):
             file = STATIC / path.lstrip('/')
             if file.exists():
                 data = file.read_bytes()
@@ -313,7 +313,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.response({'source':[{'id':'demo-a','name':'Archives'},
                                                     {'id':'demo-b','name':'Espace personnel'},
                                                     {'id':'demo-c','name':'Projets'}],
-                                          'target':[{'id':'local-b','name':'Espace de test'},
+                                          'target':[{'id':'local-b','name':'Test space'},
                                                     {'id':'local-a','name':'Espace personnel'}]})
                 s = STATE['settings']
                 return self.response({'source':Anytype(s['anytype_port'], s['anytype_key']).spaces(),
@@ -322,7 +322,7 @@ class Handler(BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 sid = qs.get('space_id', [''])[0]
                 if not sid:
-                    raise APIError('Espace source manquant.')
+                    raise APIError('Missing source space.')
                 if STATE['demo']:
                     inventory = demo_inventory(sid)
                 else:
@@ -442,23 +442,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/simulate':
                 self._stream_test(data)
                 return
-            if path == '/api/import/properties':
-                from property_matching import validate
-                with LOCK:
-                    job=STATE.get('anytype_import')
-                    pending=(job or {}).get('property_review')
-                    if (not job or job['id']!=data.get('request_id') or not pending
-                            or pending['id']!=data.get('review_id') or pending['ready'].is_set()):
-                        return self.response({'error':'This property choice is no longer pending.'},409)
-                    try:pending['choices']=validate(pending['group'],data.get('choices'))
-                    except APIError as exc:return self.response({'error':str(exc)},400)
-                    pending['ready'].set()
-                return self.response({'ok':True})
             if path == '/api/import/cancel':
                 with LOCK:
                     job = STATE.get('anytype_import')
                     if not job or job['id'] != data.get('request_id'):
-                        return self.response({'error':'Import introuvable.'},404)
+                        return self.response({'error':'Import not found.'},404)
                     job['cancel'].set()
                 return self.response({'stopping':True})
             if path == '/api/import':
@@ -492,20 +480,6 @@ class Handler(BaseHTTPRequestHandler):
         def send(event):
             self.wfile.write((json.dumps(event,ensure_ascii=False)+'\n').encode('utf-8'))
             self.wfile.flush()
-        def review_properties(group):
-            pending={'id':str(uuid.uuid4()),'group':group,'ready':threading.Event()}
-            with LOCK:job['property_review']=pending
-            try:
-                send({'event':'property-review','review_id':pending['id'],**group})
-                ticks=0
-                while not pending['ready'].wait(.2):
-                    check();ticks+=1
-                    # Detect a closed browser while waiting, without API calls.
-                    if ticks%50==0:send({'event':'awaiting-property-review'})
-                check()
-                return pending['choices']
-            finally:
-                with LOCK:job.pop('property_review',None)
         try:
             self._headers('application/x-ndjson; charset=utf-8')
             s=STATE['settings']
@@ -516,7 +490,7 @@ class Handler(BaseHTTPRequestHandler):
                 health=local_get(target.port,'/v1/health',timeout=5)
                 journal=ImportJournal(CONFIG_DIR/'imports.sqlite3',sid,health.get('account'))
                 engine=Engine(source,target,inventory,plan,journal=journal,check=check,
-                              progress=lambda message:send({'event':'message','message':message}),review_properties=review_properties)
+                              progress=lambda message:send({'event':'message','message':message}))
                 with cancellable_io(engine.check, on_error=getattr(engine, 'note_io_error', None)):
                     for event in engine.run():
                         if event.get('event')=='summary':

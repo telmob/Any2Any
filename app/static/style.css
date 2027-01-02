@@ -100,18 +100,6 @@
 .log-dialog .import-report{flex:0 1 auto;max-height:min(32vh,340px);margin:0 18px 6px}
 @media(max-height:640px){.log-dialog .log-lines{min-height:80px}.log-dialog .import-report{max-height:26vh}}
 
-/* One property-matching dialog for each pre-existing destination collection. */
-.property-matching-overlay{z-index:120}
-.property-matching-dialog{width:min(100%,850px);max-height:calc(100dvh - 40px);display:flex;flex-direction:column;overflow:hidden}
-.property-matching-content{overflow:auto;padding:0 24px 20px;min-height:0}
-.property-matching-content p{font-size:13px;line-height:1.6}
-.property-matching-actions{display:flex;gap:12px;flex-wrap:wrap;margin:18px 0}
-.property-matching-content table{width:100%;border-collapse:collapse;font-size:13px}
-.property-matching-content th,.property-matching-content td{padding:12px 8px;text-align:left;border-bottom:1px solid #e8eaf0;vertical-align:middle;overflow-wrap:anywhere}
-.property-matching-content small{display:block;color:#6b7280;margin-top:5px}
-.property-matching-content input[type=checkbox]{width:18px;height:18px}
-.property-matching-content select{max-width:100%;width:100%}
-.property-matching-dialog .log-head,.property-matching-dialog .dialog-footer{flex-shrink:0}
 
 .log-dialog .import-report{max-height:none;flex:1 1 auto;overflow:auto}
 #technical-log{flex:0 1 auto;overflow:auto;max-height:35vh;margin:12px 18px}#technical-log:not([open]){flex:none}.report-controls{display:flex;gap:12px;flex-wrap:wrap;margin:15px 0}.report-controls input{flex:1;min-width:140px}.report-controls button{padding:8px}.report-item summary{display:flex;align-items:center;gap:10px}.report-badge{margin-left:auto;border-radius:8px;padding:4px 8px;white-space:nowrap}.report-badge.ok{background:#e5f3e8;color:#255a35}.report-badge.partial{background:#fff0d4;color:#795311}.report-badge.error,.report-errors{background:#fbe7e7;color:#853737}.report-info{border:1px solid #aeb8c8;border-radius:50%;padding:0 5px;cursor:help}

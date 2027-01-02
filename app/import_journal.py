@@ -140,8 +140,8 @@ class ImportJournal:
         row = self.get('create:'+kind, key)
         fresh = row is None
         def uncertain():
-            return APIError('Résultat de création incertain ('+kind+' / '+str(key)+
-                            ') : vérifiez la destination avant une nouvelle tentative.')
+            return APIError('Uncertain creation result ('+kind+' / '+str(key)+
+                            '): check the destination before trying again.')
         def finish(value):
             self.put('create:'+kind, key, {**row, 'state':'done', 'value':value})
             return value

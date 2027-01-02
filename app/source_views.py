@@ -76,11 +76,11 @@ def matches_filter(node, doc, item):
         return equal if op=='equal' else not equal
     if op in ('contains','not_contains'):
         if not isinstance(other,str) or not other.strip() or other != other.strip():
-            raise UnsupportedView('Valeur de filtre texte non transposable')
+            raise UnsupportedView('Text filter value cannot be carried over')
         found = isinstance(value,str) and other.lower() in value.lower()
         return found if op=='contains' else not found
     if op in ('in','not_in','all_in'):
-        if not isinstance(other,list):raise UnsupportedView('Filtre de liste sans liste')
+        if not isinstance(other,list):raise UnsupportedView('List filter without a list')
         values=value if isinstance(value,list) else [value]
         return (all(v in values for v in other) if op=='all_in' else
                 not any(v in other for v in values) if op=='not_in' else any(v in other for v in values))

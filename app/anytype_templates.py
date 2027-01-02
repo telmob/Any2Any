@@ -147,7 +147,7 @@ class Templates:
             name = str(known or (doc.get('properties') or {}).get('name') or row.get('name') or key)
             entries[oid] = {'id':oid, 'name':name, 'type':key}
             engine.names[oid] = name
-            reasons.setdefault(oid, ['Template du type source « '+key+' »'])
+            reasons.setdefault(oid, ['Template of source type “'+key+'”'])
         missing = required - self.rows.keys()
         if missing:
             self.warnings.add('Templates referenced by a view but unavailable: '+str(len(missing)))
@@ -517,7 +517,7 @@ class Templates:
                 continue
             chosen = [oid for oid in oids if self.rows[oid].get('default')] or oids
             if len(chosen) != 1:
-                self.warnings.add('Templates concurrents pour le type « '+str(key)+' » : aucun défaut appliqué au type')
+                self.warnings.add('Competing templates for type “'+str(key)+'”: no default applied to the type')
                 continue
             oid = chosen[0]
             result = engine.results.get(oid)
@@ -529,7 +529,7 @@ class Templates:
                 type_defaults.append({'type_key': key, 'handle': handle, 'source_id': oid,
                                       'target_id': engine.mapping[oid]})
             except (APIError, TypeError, ValueError, KeyError) as exc:
-                self.warnings.add('Template par défaut du type « '+str(key)+' » non appliqué : '+str(exc))
+                self.warnings.add('Default template of type “'+str(key)+'” not applied: '+str(exc))
         # Keep the source-template lineage that the native client can display.
         for oid, doc in docs.items():
             if isinstance(getattr(engine,'_skip',None),set) and oid in engine._skip:continue

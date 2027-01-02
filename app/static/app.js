@@ -233,7 +233,7 @@ async function loadInventory(){
     label('inventory-notes',`${inv.stats.total} objects · ${inv.stats.collections} collections · ${inv.stats.types} types. Types also include objects that are in collections.`);
   }catch(e){
     if(ticket!==S.inventoryTicket)return;
-    label('inventory-notes','Impossible de charger cet espace : '+e.message);
+    label('inventory-notes','Cannot load this space: '+e.message);
     toast('Inventaire : '+e.message);
   }finally{if(ticket===S.inventoryTicket){S.loadingInventory=false;hidden('inventory-progress',true);}}
 }
@@ -687,11 +687,6 @@ async function startImport(){
       const parts=buf.split('\n');buf=parts.pop();
       for(const line of parts){if(!line.trim())continue;const evt=JSON.parse(line);
         if(evt.event==='started')S.importJob=evt.request_id;
-        else if(evt.event==='property-review'){
-          label('log-status','Import paused: confirm property mappings.');
-          await window.Any2AnyPropertyMatching.show(evt,S.importJob);
-          label('log-status','Import running · stop and resume available.');
-        }
         else if(evt.event==='message')appendLog(evt.message);
         else if(evt.event==='object')appendLog(`${evt.name} — ${evt.status==='imported'?'imported':evt.status==='partial'?'partial':'failed'} · ${evt.issues.length} adaptation(s), ${evt.errors.length} error(s)`);
         else if(evt.event==='summary'){renderFinalReport(evt);hadEnd=true;}

@@ -78,7 +78,7 @@ def create_template(api, sid, name, collections, emoji=None, type_key='page', is
                 if note and issues is not None and note not in issues:
                     issues.append(note)
         if handle != 'page' and issues is not None:
-            issues.append('Type « ' + wanted + ' » refused by Anytwo: object created as a page')
+            issues.append('Type “' + wanted + '” refused by Anytwo: object created as a page')
     raise refused if refused else APIError('Template creation failed.')
 
 
@@ -120,7 +120,7 @@ def next_overview_position(previous):
     if not previous:
         return 'H!#,'
     if any(char not in alphabet for char in previous):
-        raise APIError('Position de widget Overview inconnue')
+        raise APIError('Unknown Overview widget position')
     pad = (-len(previous)) % 4
     if pad:
         return previous + '!' * (pad - 1) + '#'
@@ -148,7 +148,7 @@ def add_overview_widgets(api, sid, widgets):
                        if entry.get('bundle', {}).get('id') == bundle_id), {})
     root = bundle.get('rootId')
     if not root:
-        raise APIError('Overview indisponible : identifiant du module introuvable')
+        raise APIError('Overview unavailable: module id not found')
     parts = local_get(api.port, f'/v1{space}/types/{_segment(root)}/parts').get('parts', [])
     dataset = next((ds['collection'] for part in parts if part.get('key') == 'entries'
                     for ds in part.get('datasets', []) if ds.get('key') == 'entries'
@@ -171,7 +171,7 @@ def add_overview_widgets(api, sid, widgets):
             if not result.get('hasNext') and len(batch) < 200:
                 return rows
             offset += len(batch)
-        raise APIError('Trop de widgets Overview : lecture interrompue')
+        raise APIError('Too many Overview widgets: read stopped')
 
     existing = read_rows()
     position = max((row.get('pos') or '' for row in existing.values()), default='')

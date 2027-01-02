@@ -1,14 +1,11 @@
 """Collection-level choices never merge distinct source identities implicitly."""
 from copy import deepcopy
-from pathlib import Path
-import shutil
-import subprocess
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from api_clients import APIError
-from property_matching import compatible,identity,review,suffix,validate
+from property_matching import automatic,compatible,identity,review,suffix,validate
 import test_property_names as fixtures
 
 
@@ -33,12 +30,14 @@ class PropertyMatchingTests(unittest.TestCase):
         self.assertEqual(suffix('Date',[{'name':'date'}]),'Date (Anytype)')
         self.assertEqual(suffix('Date',[{'name':'Date'},{'name':'Date (Anytype)'},{'name':'Date (Anytype 2)'}]),'Date (Anytype 3)')
 
-    def test_one_review_per_collection_includes_empty_hidden_and_unmatched_properties(self):
-        collected=[]
-        def choose(group):
-            collected.append(deepcopy(group))
-            return {row['key']:(row['candidates'][0]['id'] if row['candidates'] else None) for row in group['properties'] if not row['locked']}
-        engine=SimpleNamespace(review_properties=choose,existing_collections={'c'},_property_choices={},
+    def test_automatic_reuse_only_for_an_uncontested_single_candidate(self):
+        group={'properties':[{'key':'a','candidates':[{'id':'p'}]},{'key':'b','candidates':[{'id':'p'}]},
+                             {'key':'c','candidates':[{'id':'q'}]},{'key':'d','candidates':[{'id':'r'},{'id':'s'}]},
+                             {'key':'e','candidates':[]},{'key':'f','candidates':[{'id':'t'}],'locked':True}]}
+        self.assertEqual(automatic(group),{'a':None,'b':None,'c':'q','d':None,'e':None})
+
+    def test_one_pass_per_collection_includes_empty_hidden_and_unmatched_properties(self):
+        engine=SimpleNamespace(existing_collections={'c'},_property_choices={},
             plan={'target':{'collection_id':'c','collection_name':'Existing'}},mapping={'a':'target-a','b':'target-b'},
             property_owner={'a':'c','b':'c'},collection_documents={},col_cache={},inv={'types':[]},
             target=object(),dest_sid='dest',_column_ids={},check=lambda:None,
@@ -50,13 +49,13 @@ class PropertyMatchingTests(unittest.TestCase):
         columns=[{'id':'date-target','name':'Date','kind':'datetime','xFormat':{'type':'date'}}]
         with patch('anytwo_backend.list_columns',return_value=columns) as listing:
             review(engine,entries,docs,{'a':['c'],'b':['c']},{})
-        listing.assert_called_once();self.assertEqual(len(collected),1)
-        self.assertEqual([row['name'] for row in collected[0]['properties']],['Date','Hidden empty'])
+        listing.assert_called_once()
+        # The file property never reaches the pass; the empty one is created.
         self.assertEqual(engine._property_choices,{'c':{'due':'date-target','empty':None}})
 
-    def test_new_collection_never_opens_review(self):
+    def test_new_collection_reads_nothing_in_the_destination(self):
         with patch('anytwo_backend.list_columns',side_effect=AssertionError('No destination reads')):
-            review(SimpleNamespace(review_properties=lambda group:self.fail(),existing_collections=set()),{},{},{},{})
+            review(SimpleNamespace(existing_collections=set()),{},{},{},{})
 
     def test_chosen_target_is_reused_and_declined_target_gets_suffix(self):
         fixture=fixtures.PropertyNamesTests();engine=fixture.engine()
@@ -78,9 +77,3 @@ class PropertyMatchingTests(unittest.TestCase):
         with listing,creation:
             with self.assertRaises(APIError):engine.property('c','Date','date','2026-01-01',set(),{},source_key='a')
         self.assertEqual(len(rows),1)
-
-    @unittest.skipUnless(shutil.which('node'),'Node.js optional')
-    def test_dialog_scenarios(self):
-        root=Path(__file__).resolve().parents[2]
-        result=subprocess.run(['node','dev/tests/test_property_matching_ui.cjs'],cwd=root,capture_output=True,text=True,timeout=15)
-        self.assertEqual(result.returncode,0,result.stderr)

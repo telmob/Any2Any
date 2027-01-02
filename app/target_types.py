@@ -276,7 +276,7 @@ class TypeMirror:
         except APIError as exc:
             if exc.status in (404, 405, 501):
                 self._state = 'absent'
-                self._detail = 'Types indisponibles sur ce build Anytwo : ' + str(exc)
+                self._detail = 'Types unavailable on this Anytwo build: ' + str(exc)
             else:
                 raise
         return self._state
@@ -436,8 +436,8 @@ class TypeMirror:
             found = self.adopt(choice, choice.get('target_name') or label)
             adopted = found is not None
             if not found:
-                self.warn('Type Anytwo choisi introuvable pour « ' + label
-                          + ' » : le type de la source est recréé')
+                self.warn('Chosen Anytwo type not found for “' + label
+                          + '”: the source type is recreated instead')
         if found is None:
             # The hashed candidate is looked up too: an earlier attempt may
             # have created the type under it (the plain xKey being taken by
@@ -455,7 +455,7 @@ class TypeMirror:
             try:
                 created = self.create_once('types', key, lambda: self.create(key, label, glyph))
             except (APIError, TypeError, ValueError, KeyError) as exc:
-                self.warn('Type « ' + label + ' » non créé dans Anytwo : ' + str(exc))
+                self.warn('Type “' + label + '” not created in Anytwo: ' + str(exc))
                 return None
             row = {**created, 'source_key': key, 'emoji': emoji, 'adopted': False}
             self.existing()['xkey:' + row['xkey'].casefold()] = row
@@ -484,9 +484,9 @@ class TypeMirror:
             # l'import : ses colonnes restent intactes et les propriétés de la
             # source vont sur la collection du type.
             self.owners[key] = None
-            self.warn('Type Anytwo réutilisé « ' + str(row.get('name') or key)
-                      + ' » : ses colonnes restent inchangées, les propriétés importées '
-                        'vont sur la collection du type')
+            self.warn('Anytwo type reused “' + str(row.get('name') or key)
+                      + '”: its columns stay unchanged, the imported properties '
+                        'go on the collection of the type')
             return None
         for handle in (row.get('id'), row.get('xkey')):
             if not handle:

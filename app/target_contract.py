@@ -59,9 +59,9 @@ def contract(api, *, refresh=False) -> dict:
                     routes.setdefault(route_shape(path), set()).update(
                         str(method).lower() for method in operations)
             if not routes:
-                detail = 'Contrat local sans aucune route'
+                detail = 'Local contract without a single route'
         else:
-            detail = 'Contrat local sans section « paths »'
+            detail = 'Local contract without a “paths” section'
     except APIError as exc:
         detail = str(exc)
     except (TypeError, ValueError) as exc:

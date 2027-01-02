@@ -419,27 +419,27 @@ def select_scope(inv, plan):
     if kind == 'space':
         roots = inv['objects'][:]+inv['collections'][:]
         selected_cols = inv['collections'][:]
-        for item in roots: reasons[item['id']] = [f'Sélectionné via l’espace « {plan["source_space"]["name"]} »']
+        for item in roots: reasons[item['id']] = [f'Selected through the space “{plan["source_space"]["name"]}”']
     elif kind == 'collection':
         cid = selection.get('collection_id')
         col = next((c for c in inv['collections'] if c['id'] == cid), None)
         if not col: raise APIError('Unknown source collection (reload the space).')
         selected_cols = [col]
         roots = inv['members'].get(cid, [])[:]
-        for item in roots: reasons[item['id']] = [f'Sélectionné via la collection « {col["name"]} »']
+        for item in roots: reasons[item['id']] = [f'Selected through the collection “{col["name"]}”']
     elif kind == 'types':
         keys = set(selection.get('type_keys') or [])
         matched = [t for t in inv['types'] if t['key'] in keys]
-        if not keys or len(matched) != len(keys): raise APIError('Type source introuvable.')
+        if not keys or len(matched) != len(keys): raise APIError('Source type not found.')
         for typ in matched:
             for item in typ['items']:
                 roots.append(item)
-                reasons.setdefault(item['id'], []).append(f'Sélectionné via le type « {typ["name"]} »')
+                reasons.setdefault(item['id'], []).append(f'Selected through the type “{typ["name"]}”')
     elif kind == 'objects':
         ids = set(selection.get('ids') or [])
         roots = [item for item in inv['objects'] if item['id'] in ids]
-        if not ids or len(roots) != len(ids): raise APIError('Objet source introuvable.')
-        for item in roots: reasons[item['id']] = ['Sélectionné individuellement']
+        if not ids or len(roots) != len(ids): raise APIError('Source object not found.')
+        for item in roots: reasons[item['id']] = ['Selected individually']
     else:
         raise APIError('Missing source selection.')
     if not plan.get('import_archived', True):
@@ -506,7 +506,7 @@ def discover_documents(source, sid, inv, selected, reasons, follow, view_sources
                     for ref in view_sources.matching(doc,block):
                         if ref in view_sources.items:indexed.setdefault(ref,view_sources.items[ref])
                         if ref in indexed and ref not in entries and ref not in queued:
-                            reasons.setdefault(ref,[]).append(f'Document de la vue intégrée de « {obj["name"]} »')
+                            reasons.setdefault(ref,[]).append(f'Document of the inline view of “{obj["name"]}”')
                             queue.append(indexed[ref]); queued.add(ref)
             except (APIError,UnsupportedView,ValueError,TypeError,KeyError) as exc:
                 problems.append((oid,'Inline view documents could not be resolved: '+str(exc)))
@@ -518,7 +518,7 @@ def discover_documents(source, sid, inv, selected, reasons, follow, view_sources
             elif is_conversation(indexed[ref]):
                 problems.append((oid, 'Link to a chat / discussion not imported'))
             elif follow:
-                reasons.setdefault(ref, []).append(f'Lié à « {obj["name"]} »')
+                reasons.setdefault(ref, []).append(f'Linked from “{obj["name"]}”')
                 queue.append(indexed[ref]); queued.add(ref)
     return entries, docs, problems
 
@@ -697,7 +697,7 @@ def _table_cell_html(cell, issues, mapping=None, sid=None, names=None, files_all
         return _nested_fragment(cell,mapping,sid,names,issues,files_allowed,file_import)
     if isinstance(cell, dict):
         if cell.get('background_color') or cell.get('backgroundColor'):
-            issues.add('Couleur des cellules du tableau non reproduite')
+            issues.add('Table cell colour not reproduced')
         kind = str(cell.get('type') or '')
         if kind in ('checkbox', 'check_list_item'):
             value=cell.get('text') or ''
@@ -900,7 +900,7 @@ def promote_nested_tocs(blocks, issues):
 def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, rich_mode=True, native_embeds=None, keep_underline=False):
     blocks = doc.get('blocks') or []
     if not isinstance(blocks, list):
-        issues.add('Structure de blocs inconnue')
+        issues.add('Unknown block structure')
         return notice('notice.content_unreadable')
     lines = []
     i=0
@@ -1205,9 +1205,8 @@ def declared_column_shape(spec):
 
 
 class Engine(ResumeSupport):
-    def __init__(self, source, target, inventory, plan, *, journal=None, check=lambda:None, progress=lambda message:None, review_properties=None):
+    def __init__(self, source, target, inventory, plan, *, journal=None, check=lambda:None, progress=lambda message:None):
         self.source=source; self.target=target; self.inv=inventory; self.plan=plan
-        self.review_properties=review_properties
         self._property_choices={}
         self.sid = plan['source_space']['id']
         self.dest_sid = None
@@ -1393,7 +1392,7 @@ class Engine(ResumeSupport):
         try:
             starred = read_starred(self.sid)
         except APIError as exc:
-            self.general_warnings.add('Favoris de la source non lus : '+str(exc))
+            self.general_warnings.add('Favourites of the source not read: '+str(exc))
             return []
         self.report['favorites_announced'] = len(starred)
         wanted = []
@@ -1495,7 +1494,7 @@ class Engine(ResumeSupport):
         try:
             rows = read_files(self.sid)
         except APIError as exc:
-            self.general_warnings.add('Fichiers sans objet non listés : '+str(exc))
+            self.general_warnings.add('Files without an object not listed: '+str(exc))
             return []
         self.report['orphan_files_announced'] = len(rows)
         pending = [row for row in rows if row.get('id') and not self.file_transferred(row['id'])]
@@ -1520,7 +1519,7 @@ class Engine(ResumeSupport):
                 request=self.page_creation_request(name, []))
         except APIError as exc:
             self.results.pop(key, None)
-            self.general_warnings.add('Page des fichiers sans objet non créée : '+str(exc))
+            self.general_warnings.add('Page for the files without an object not created: '+str(exc))
             return []
         result = self.results[key]
         result['target_id'] = self.mapping[key]
@@ -1536,7 +1535,7 @@ class Engine(ResumeSupport):
             try:
                 uri = self.add_file(key, row['id'], row.get('name') or '', None)
             except (FileUnavailable, APIError) as exc:
-                result['issues'].add('Fichier sans objet non récupéré : '
+                result['issues'].add('File without an object not retrieved: '
                                      + str(row.get('name') or row['id'])[:80])
                 self.report.setdefault('orphan_files', []).append(
                     {'source_id': row['id'], 'name': row.get('name') or '',
@@ -1562,7 +1561,7 @@ class Engine(ResumeSupport):
                     else:
                         append_markdown(self.target, self.dest_sid, self.mapping[key], chunk)
                 except APIError as exc:
-                    result['errors'].append('Liste des fichiers sans objet : '+str(exc))
+                    result['errors'].append('List of the files without an object: '+str(exc))
                     break
         result['status'] = 'partial' if result['errors'] or result['issues'] else 'imported'
         self.checkpoint_page(key)
@@ -1745,7 +1744,7 @@ class Engine(ResumeSupport):
                                   layout=self.type_layouts.get(key,''),
                                   emoji=self.type_emojis.get(key,''))
         except (APIError,TypeError,ValueError,KeyError) as exc:
-            self.type_warnings.add('Type « '+str(name or key)+' » non créé dans Anytwo : '+str(exc))
+            self.type_warnings.add('Type “'+str(name or key)+'” not created in Anytwo: '+str(exc))
             return 'page'
         row=row or {}
         return str(row.get('id') or '') or str(row.get('xkey') or '') or 'page'
@@ -1771,7 +1770,7 @@ class Engine(ResumeSupport):
                 self._bookmark_type = str(native.get('id') or 'bookmark')
                 return self._bookmark_type
         except APIError as exc:
-            self.general_warnings.add('Types de l’espace cible non lus : '+str(exc))
+            self.general_warnings.add('Types of the destination space not read: '+str(exc))
             return None
         try:
             self.create_once('modules', 'bookmarks',
@@ -1780,7 +1779,7 @@ class Engine(ResumeSupport):
             self.types._existing = None
             found = self.types.existing().get('xkey:bookmark')
         except (APIError, TypeError, ValueError, KeyError) as exc:
-            self.general_warnings.add('Module Favoris non installé dans l’espace cible : '+str(exc))
+            self.general_warnings.add('Bookmarks app not installed in the destination space: '+str(exc))
             return None
         if not found:
             self.general_warnings.add('Bookmark type unavailable: bookmarks imported as pages')
@@ -1857,7 +1856,7 @@ class Engine(ResumeSupport):
         try:
             return self.types.owner(key)
         except (APIError,TypeError,ValueError,KeyError) as exc:
-            self.type_warnings.add('Colonnes portées par le type indisponibles : '+str(exc))
+            self.type_warnings.add('Columns carried by the type unavailable: '+str(exc))
             return None
 
     def lift_titles(self, entries, docs):
@@ -1910,7 +1909,7 @@ class Engine(ResumeSupport):
                     key=str(source_type).removeprefix('type-').removeprefix('ot-')
                     typ=next((t for t in self.inv['types'] if key in (t['key'],t.get('id'),t['name'])),{})
                     if not self.col_cache.get('type:'+(typ.get('key') or key)):missing.append(typ.get('name') or str(source_type))
-                issues.add('Restriction de relation non reproduite pour « '+name+' » : types sans collection cible : '+', '.join(missing))
+                issues.add('Relation restriction not reproduced for “'+name+'”: types without a destination collection: '+', '.join(missing))
         form=enrich_descriptor({**meta, 'name':name, 'format':fmt}, form, issues)
         key=(cid,name.casefold(),kind,form.get('type') if isinstance(form,dict) else None,source_key)
         if key in self.prop_cache: return self.prop_cache[key]
@@ -1985,7 +1984,7 @@ class Engine(ResumeSupport):
             typ=next((t for t in self.inv.get('types',[]) if key in (t['key'],t.get('id'))),{})
             key=typ.get('key') or key
             scope=self.type_column(key,typ.get('name') or self.names.get(ref) or key)
-            if not scope:raise UnsupportedView('Type source sans collection de destination')
+            if not scope:raise UnsupportedView('Source type without a destination collection')
         included=[oid for oid in source_ids if oid in self.mapping]
         if scope in self.existing_collections:
             try:
@@ -2142,7 +2141,7 @@ class Engine(ResumeSupport):
             elif not candidates and (builtin := system.get(re.sub(r'[\s_-]+', '', internal.casefold()))):
                 prop, label = builtin
                 owner = 'any'
-                issues.add('Propriété système intégrée « '+label+' » : valeur calculée par Anytwo sur la page importée')
+                issues.add('Built-in system property “'+label+'”: value computed by Anytwo on the imported page')
             else:
                 continue
             oid = self.mapping[source_id]
@@ -2237,8 +2236,8 @@ class Engine(ResumeSupport):
             if not self.files_degraded and len(self.unavailable_files) >= UNAVAILABLE_FILES_GIVE_UP:
                 self.files_degraded = True
                 self.general_warnings.add(
-                    'Transferts de fichiers interrompus : Anytype ne sert plus le contenu des fichiers '
-                    '(ouvrez l’espace source dans Anytype pour que les fichiers soient téléchargés localement)')
+                    'File transfers stopped: Anytype no longer serves the content of the files '
+                    '(open the source space in Anytype so that the files are downloaded locally)')
             raise
 
     def add_file(self, oid, fid, name, mime):
@@ -2368,7 +2367,7 @@ class Engine(ResumeSupport):
             self.report['space_icon']={'status':'imported','file_id':fid}
         except APIError as exc:
             if exc.status==499:raise
-            self.widget_warnings.add('Image de l’espace non reprise : '+str(exc))
+            self.widget_warnings.add('Space image not carried over: '+str(exc))
             self.report['space_icon']={'status':'unavailable','error':str(exc)}
 
     def run(self):
@@ -2470,9 +2469,9 @@ class Engine(ResumeSupport):
                               decisions=decisions_from(target.get('type_mappings')))
         mirror_state=self.mirror_state()
         if mirror_state=='absent':
-            yield self.emit('message',message='! Types non reproduits dans Anytwo : '
-                            +(self.type_mirror_detail or 'routes de types indisponibles')
-                            +' — les objets naissent en page, comme avant.')
+            yield self.emit('message',message='! Types not reproduced in Anytwo: '
+                            +(self.type_mirror_detail or 'type routes unavailable')
+                            +' — objects are born as pages, as before.')
         elif mirror_state=='off':
             yield self.emit('message',message='Type mirror disabled: objects are born as pages.')
         self.add_pending_repairs(entries, docs, reasons)
@@ -2493,7 +2492,7 @@ class Engine(ResumeSupport):
             cid = self.col('collection:'+col['id'],
                            target.get('collection_name') or col['name'] if len(selected_cols)==1 else col['name'],
                            target.get('collection_id') if len(selected_cols)==1 and target.get('collection_mode')=='existing' else None)
-            yield self.emit('message',message=f'Collection « {col["name"]} » → {cid}')
+            yield self.emit('message',message=f'Collection “{col["name"]}” → {cid}')
         self.register_source_collections(docs)
         types_by_obj={obj['id']:typ for typ in inv['types'] for obj in typ['items']}
         member_cols={oid:[] for oid in docs}
@@ -2515,13 +2514,13 @@ class Engine(ResumeSupport):
                     yield self.emit('message',message=f'Blank templates created before the import for {len(early)} type(s) without a source template.')
                 self.templates.type_defaults_early()
             self.results[oid]={'name':obj['name'],'source_id':oid,'target_id':None,
-                               'reason':reasons.get(oid,['Lié indirectement à la sélection']),
+                               'reason':reasons.get(oid,['Linked indirectly to the selection']),
                                'issues':set(), 'errors':[], 'status':'pending'}
             for eoid,msg in read_errors:
                 if eoid==oid: self.warn(oid,msg)
             if oid not in docs:
                 self.results[oid]['status']='error'
-                self.results[oid]['errors'].append('Objet source non lisible')
+                self.results[oid]['errors'].append('Source object not readable')
                 continue
             if oid in self.collection_documents:
                 self.results[oid]['target_id']=self.col_cache['collection:'+oid]
@@ -2638,12 +2637,12 @@ class Engine(ResumeSupport):
                 yield self.emit('message',message=f'Created: {obj["name"]}')
             except APIError as exc:
                 self.results[oid]['status']='error';self.results[oid]['errors'].append(str(exc))
-                yield self.emit('message',message=f'! Création impossible « {obj["name"]} » : {exc}')
+                yield self.emit('message',message=f'! Cannot create “{obj["name"]}”: {exc}')
         if self.types is not None and self.types.rows:
             self.report['created']['types']=self.types.report_rows()
             created=[row for row in self.report['created']['types'] if row['created']]
-            yield self.emit('message',message=f'Types Anytwo : {len(created)} créé(s), '
-                            f'{len(self.report["created"]["types"])-len(created)} réutilisé(s).')
+            yield self.emit('message',message=f'Anytwo types: {len(created)} created, '
+                            f'{len(self.report["created"]["types"])-len(created)} reused.')
         elif self.type_mirror_detail:
             self.report.setdefault('types',{})['unavailable']=self.type_mirror_detail
         from property_matching import review
@@ -2658,12 +2657,12 @@ class Engine(ResumeSupport):
                     temporary=source_id not in self.results
                     self.results.setdefault(source_id,{'issues':set()})
                     try:emoji=str(self.add_file(source_id,str(fid),'icone-collection.png',None))
-                    except APIError as exc:self.results[source_id]['issues'].add('Icône de collection non reproduite : '+str(exc))
+                    except APIError as exc:self.results[source_id]['issues'].add('Collection icon not reproduced: '+str(exc))
                     finally:
                         if temporary:self.widget_warnings.update(self.results.pop(source_id)['issues'])
             if cid and emoji:
                 try:self.write_property(self.target,self.dest_sid,cid,'any','icon',emoji)
-                except APIError as exc:self.widget_warnings.add('Icône de collection non reproduite : '+str(exc))
+                except APIError as exc:self.widget_warnings.add('Collection icon not reproduced: '+str(exc))
         # Define all source type columns, including empty ones, before writing values.
         for typkey,defs in self.type_defs.items():
             defined_owners=set()
@@ -2686,7 +2685,7 @@ class Engine(ResumeSupport):
                                 bucket=self.property_bindings.setdefault(str(alias).casefold(),[])
                                 if not any(b[0]==binding[0] for b in bucket):bucket.append(binding)
                     except (APIError,ValueError,TypeError,KeyError) as exc:
-                        self.results[oid]['errors'].append('Définition de propriété « '+spec['name']+' » : '+str(exc))
+                        self.results[oid]['errors'].append('Property definition “'+spec['name']+'”: '+str(exc))
                 # Define empty fields once for each actual property owner.
         # Second pass: properties, links, files and content. Content failures must not be hidden.
         for oid,doc in docs.items():
@@ -2700,7 +2699,7 @@ class Engine(ResumeSupport):
             props={} if is_bookmark(entries[oid],doc) else custom_properties(doc,metadata)
             for dropped in identifier_properties(doc,metadata):
                 # Nothing disappears in silence: the key is named in the report.
-                r['issues'].add('Propriété sans nom à la source ignorée : '+dropped[:48])
+                r['issues'].add('Property without a name in the source skipped: '+dropped[:48])
             cols=member_cols.get(oid,[])
             for name,value in props.items():
                 fmt=source_format(name,value,metadata)
@@ -2716,7 +2715,7 @@ class Engine(ResumeSupport):
                     preview=[]
                     for fid in values:
                         if not isinstance(fid,str):
-                            r['errors'].append(f'Fichier de propriété « {name} » : ID invalide')
+                            r['errors'].append(f'File property “{name}”: invalid id')
                             continue
                         if not plan.get('files'):
                             r['issues'].add('Property files not included (option disabled)')
@@ -2729,7 +2728,7 @@ class Engine(ResumeSupport):
                             r['errors'].append(f'Property file “{name}”: {exc}')
                     if preview:
                         self.property_previews.setdefault(oid,[]).append('**'+label+'**\n\n'+'\n\n'.join(preview))
-                        r['issues'].add('Propriété fichier « '+label+' » : contenu placé en début de page')
+                        r['issues'].add('File property “'+label+'”: content placed at the top of the page')
                     continue
                 if not cols and not self.property_owner.get(oid):
                     r['errors'].append(f'Property “{name}” without a destination collection')
@@ -2737,12 +2736,12 @@ class Engine(ResumeSupport):
                 # Anytwo rejects an empty value for these formats instead of
                 # ignoring it; writing "" aborted the whole property of a page.
                 if isinstance(value,str) and not value.strip() and fmt in ('url','email','phone','number','date'):
-                    r['issues'].add(f'Valeur vide ignorée pour la propriété « {label} »')
+                    r['issues'].add(f'Empty value skipped for the property “{label}”')
                     continue
                 if fmt=='url' and isinstance(value,str) and not urlparse(value.strip()).scheme:
                     # Keep a relative address as text rather than lose it to a
                     # format the destination cannot store.
-                    r['issues'].add(f'Valeur non absolue pour « {label} » conservée en texte')
+                    r['issues'].add(f'Non-absolute value for “{label}” kept as text')
                     fmt='text'
                 primary=self.property_owner.get(oid) or cols[0]
                 try:
@@ -2765,7 +2764,7 @@ class Engine(ResumeSupport):
                     else:
                         kind,form=spec
                     if meta.get('_options_unavailable'):
-                        r['issues'].add('Vocabulaire et couleurs de « '+label+' » indisponibles dans l’API source')
+                        r['issues'].add('Vocabulary and colours of “'+label+'” unavailable in the source API')
                     self.report.setdefault('property_settings',{})[str(meta.get('internal_key') or meta.get('key') or name)]=deepcopy(meta)
                     if fmt in ('select','multi_select') and meta.get('options') is not None:
                         form=declared_column_shape({**meta,'format':fmt})[1]
@@ -2813,12 +2812,12 @@ class Engine(ResumeSupport):
                         'kind':kind,'format':fmt,'label':label,'spec':{**meta,'format':fmt},
                         'form':deepcopy(actual_form),'value':deepcopy(converted)}
                 except (APIError,KeyError,ValueError,TypeError) as exc:
-                    r['errors'].append(f'Propriété « {name} » : {exc}')
+                    r['errors'].append(f'Property “{name}”: {exc}')
         self.templates.attach_scopes(entries)
         self.templates.mirror_values()
         minted = self.templates.mint_missing(entries, docs)
         if minted:
-            yield self.emit('message', message=f'Templates vierges créés pour {len(minted)} type(s) sans template source.')
+            yield self.emit('message', message=f'Blank templates created for {len(minted)} type(s) without a source template.')
         self.templates.seed_blank_properties()
         # Third pass: views and page bodies use the complete property/id mapping.
         converter=ViewConverter(self.property_bindings,self.mapping,
@@ -3018,7 +3017,7 @@ class Engine(ResumeSupport):
                 yield self.emit('object',**{**result,'issues':sorted(result['issues'])})
         for history in archives:
             oid=history['id'];name='Archive du chat · '+history['name']
-            r={'name':name,'source_id':oid,'target_id':None,'reason':['Option archive des chats de l’espace source'],
+            r={'name':name,'source_id':oid,'target_id':None,'reason':['Chat archive option of the source space'],
                'issues':set(history['warnings']),'errors':[],'status':'error'}
             self.results[oid]=r
             self._source_entries[oid]={'id':oid,'name':name,'type':'chat_archive'}
@@ -3053,12 +3052,12 @@ class Engine(ResumeSupport):
         if widgets:
             self.report['widgets'] = widgets
             count = sum(widget['status'] == 'created' for widget in widgets)
-            yield self.emit('message', message=f'Overview Anytwo : {count} widget(s) ajouté(s), {len(widgets)-count} déjà présent(s).')
+            yield self.emit('message', message=f'Anytwo Overview: {count} widget(s) added, {len(widgets)-count} already present.')
         orphans = self.import_orphan_files()
         if orphans:
             imported = sum(row['status'] == 'imported' for row in orphans)
-            yield self.emit('message', message=f'Fichiers sans objet : {imported} importé(s), '
-                            f'{len(orphans)-imported} indisponible(s).')
+            yield self.emit('message', message=f'Files without an object: {imported} imported, '
+                            f'{len(orphans)-imported} unavailable.')
         elif self.report.get('orphan_files_pending') and not self.plan.get('orphan_files', True):
             yield self.emit('message', message='Files without an object left in the source (option disabled).')
         starring = self.plan.get('import_favorites', True)

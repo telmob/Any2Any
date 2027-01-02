@@ -168,11 +168,11 @@ def type_decision_notes(inventory, target, keys):
         else:
             name = str(row.get('type_name') or '').strip() if mode == 'rename' else ''
             label = name or typ['name']
-            yield f'TYPE « {typ["name"]} » → type Anytwo « {label} », créé s’il n’existe pas, avec son template portant son nom ({count} objet(s)).'
+            yield f'TYPE “{typ["name"]}” → Anytwo type “{label}”, created if it does not exist, with its template named after it ({count} object(s)).'
         # La case cochée sur la ligne : la collection naît à côté du type et
         # porte le même nom, celui que le type prend dans Anytwo.
         if row.get('type_collection'):
-            yield f'TYPE « {typ["name"]} » → collection « {label or typ["name"]} » créée à côté du type.'
+            yield f'TYPE “{typ["name"]}” → collection “{label or typ["name"]}” created next to the type.'
 
 
 def is_generic_type(typ):
@@ -309,8 +309,8 @@ def fidelity_notes(plan):
         yield 'FIDELITY: no blank template created (option disabled).'
     if plan.get('mirror_types', True):
         yield 'FIDELITY: the source types will be recreated in Anytwo and every object will be born as its own.'
-        yield ('FIDÉLITÉ : chaque type suit le choix fait à l’écran — type recréé sous son nom, '
-               'type créé sous un autre nom, type Anytwo existant, ou aucun type.')
+        yield ('FIDELITY: each type follows the choice made on screen — type recreated under its own name, '
+               'type created under another name, an existing Anytwo type, or no type at all.')
     else:
         yield 'FIDELITY: types not recreated; objects are born as pages (option disabled).'
     if plan.get('import_archived', True):
@@ -322,15 +322,15 @@ def fidelity_notes(plan):
     else:
         yield 'FIDELITY: favourites of the source not carried over (option disabled).'
     if plan.get('native_bookmarks', True):
-        yield ('FIDÉLITÉ : les bookmarks de la source deviendront des favoris natifs, '
-               'avec leur URL et leur favicon, au lieu de pages portant un lien.')
+        yield ('FIDELITY: the bookmarks of the source become native bookmarks, '
+               'with their URL and their favicon, instead of pages carrying a link.')
     else:
         yield 'FIDELITY: bookmarks imported as pages with a titled link (option disabled).'
     if not plan.get('files'):
         pass
     elif plan.get('orphan_files', True):
-        yield ('FIDÉLITÉ : les fichiers que la source ne rattache à aucun objet seront importés '
-               'et rassemblés sur une page de l’espace cible.')
+        yield ('FIDELITY: the files the source attaches to no object are imported '
+               'and gathered on one page of the destination space.')
     else:
         yield 'FIDELITY: files without an object left in the source (option disabled).'
 
@@ -405,7 +405,7 @@ def simulate(anytype, inventory, plan):
 
     files = bool(plan.get('files'))
     follow = bool(plan.get('follow_links')) and kind!='space'
-    yield f'OPTIONS : fichiers {"inclus" if files else "ignorés"}, liens {"suivis" if follow else "non suivis"}.'
+    yield f'OPTIONS: files {"included" if files else "skipped"}, links {"followed" if follow else "not followed"}.'
     if files:
         yield 'FILES: transfer planned, attachments not inspected in this prototype.'
     indexed = {x['id']: x for x in inventory['all']}
@@ -458,13 +458,13 @@ def simulate(anytype, inventory, plan):
                     queued.append(indexed[ref]); waiting.add(ref)
                     if ref not in selected_ids:
                         extra += 1
-                    if ref in view_ids:yield f'  ↳ Document de vue intégrée « {target_name} » : objet ajouté au périmètre.'
-                    else:yield f'  ↳ Lien vers « {target_name} » : objet ajouté au périmètre.'
+                    if ref in view_ids:yield f'  ↳ Inline view document “{target_name}”: object added to the scope.'
+                    else:yield f'  ↳ Link to “{target_name}”: object added to the scope.'
                 elif ref not in selected_ids:
-                    yield f'  ↳ Lien vers « {target_name} » : non suivi (option désactivée).'
+                    yield f'  ↳ Link to “{target_name}”: not followed (option disabled).'
         except APIError as exc:
             errors += 1
-            yield f'  ! Impossible d’inspecter les liens : {exc}'
+            yield f'  ! Cannot inspect the links: {exc}'
     yield f'REPORT: {len(visited)} object(s) planned, {extra} added through links, {errors} read error(s).'
     if plan.get('import_chats'):
         yield 'Chats: create native chats without source messages, titles or icons.'

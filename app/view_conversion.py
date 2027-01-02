@@ -106,7 +106,7 @@ class ViewConverter:
             keys = {v.get('name'): k for k, v in options.items()}
             def option(v):
                 if v not in keys:
-                    raise UnsupportedView('Option de filtre introuvable : ' + str(v))
+                    raise UnsupportedView('Filter option not found: ' + str(v))
                 return keys[v]
             return [option(v) for v in value] if isinstance(value, list) else option(value)
         if fmt in ('objects', 'files'):
@@ -131,7 +131,7 @@ class ViewConverter:
         if 'filters' in node:
             op = node.get('operator')
             if op not in ('and', 'or') or not isinstance(node['filters'], list):
-                raise UnsupportedView('Groupe de filtres inconnu')
+                raise UnsupportedView('Unknown filter group')
             return combine('$' + op, [self.predicate(n) for n in node['filters']])
         if node.get('date_preset') or node.get('nested_property') or node.get('include_time'):
             raise UnsupportedView('Relative date, time or filter sub-property cannot be mapped exactly')
@@ -144,7 +144,7 @@ class ViewConverter:
         variants = []
         for path, spec, form in self.fields(node.get('property')):
             if spec.get('format')=='date' and condition in ('less','less_or_equal'):
-                raise UnsupportedView('Comparaison de dates : comportement Anytype des valeurs vides non reproduit')
+                raise UnsupportedView('Date comparison: Anytype behaviour for empty values not reproduced')
             if condition in ('empty', 'not_empty'):
                 fmt = spec.get('format')
                 empty = [{path: {'$exists': False}}]
@@ -153,7 +153,7 @@ class ViewConverter:
                 elif fmt in ('select', 'multi_select', 'objects'):
                     empty.extend([{path: ''}, {path: {'$size': 0}}])
                 elif fmt not in ('number', 'date'):
-                    raise UnsupportedView('Valeur vide non transposable pour ce format : '+str(fmt))
+                    raise UnsupportedView('Empty value cannot be carried over for this format: '+str(fmt))
                 part = {'$or' if condition == 'empty' else '$nor': empty}
                 if '.' in path and not path.startswith('any.'):
                     part = {'$and': [{'any.collections': path.split('.')[0]}, part]}
@@ -163,10 +163,10 @@ class ViewConverter:
                 rule = {'$exists': True}
             elif condition in ('contains', 'not_contains') and spec.get('format') in ('text', 'url', 'email', 'phone'):
                 if not self.anytype_controls:
-                    raise UnsupportedView('Comparaison de texte : collation Anytype non garantie')
+                    raise UnsupportedView('Text comparison: Anytype collation not guaranteed')
                 value = self.value(node.get('value'), spec, form)
                 if not isinstance(value, str) or not value.strip() or value != value.strip():
-                    raise UnsupportedView('Valeur de filtre texte non transposable')
+                    raise UnsupportedView('Text filter value cannot be carried over')
                 literal = re.sub(r'([.*+?^${}()|\[\]\\])', r'\\\1', value)
                 regex = {'$regex': '(?i)' + literal}
                 rule = {'$not': regex} if condition == 'not_contains' else regex
@@ -177,7 +177,7 @@ class ViewConverter:
                         raise UnsupportedView('Anytype list equality not guaranteed')
                     value = value[0] if isinstance(value, list) else value
                 if condition in ('in', 'not_in', 'all_in') and not isinstance(value, list):
-                    raise UnsupportedView('Filtre de liste sans liste')
+                    raise UnsupportedView('List filter without a list')
                 rule = {scalar_ops[condition]: value}
             else:
                 raise UnsupportedView('Condition non transposable : ' + str(condition))
@@ -280,7 +280,7 @@ def collection_presentation(converter, view, scope, query, settings, issues):
     if group:
         field,spec,form=ui_field(converter,group['property'])
         if spec.get('format') not in ('select','multi_select','checkbox','date'):
-            raise UnsupportedView('Format de regroupement non pris en charge par le client : '+str(spec.get('format')))
+            raise UnsupportedView('Grouping format not supported by the client: '+str(spec.get('format')))
         native={'propertyId':field,'sort':group.get('sort','manual'),'hideEmpty':group.get('hideEmpty',False),
                 'collapsedIds':[],'hiddenIds':[],'dateBy':group.get('dateBy','relative')}
         if view.get('type')=='kanban':settings['boardColumns']=native

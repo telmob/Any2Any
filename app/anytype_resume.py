@@ -9,8 +9,8 @@ from anytwo_backend import local_get, _segment
 from logic import identify_links
 from app_version import VERSION
 
-UNREACHABLE = ('Anytwo ne répond plus sur son port local : import interrompu. Rouvrez Anytwo, puis relancez '
-               'la même sélection vers le même espace pour reprendre sans doublons.')
+UNREACHABLE = ('Anytwo no longer answers on its local port: import interrupted. Reopen Anytwo, then run '
+               'the same selection into the same space to resume without duplicates.')
 
 def fingerprint(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
@@ -204,15 +204,15 @@ class ResumeSupport:
             result=outcome[0] if outcome else 'uncertain'
             self.report.setdefault('creation_checks',[]).append({'kind':kind,'key':str(key),'result':result})
             if outcome and outcome[0]=='found':
-                self.progress('Création retrouvée dans Anytwo : '+str(key))
+                self.progress('Creation found in Anytwo: '+str(key))
             elif outcome and outcome[0]=='absent':
-                self.progress('Recherche de création complète : aucun élément correspondant : '+str(key))
+                self.progress('Full creation search: no matching item: '+str(key))
             return outcome
         attempts=0
         def execute():
             nonlocal attempts
             if request and (attempts or previous is not None):
-                self.progress('Nouvelle tentative de création : '+str(key))
+                self.progress('Retrying creation: '+str(key))
             attempts+=1
             return self.watched(operation)
         value=(self.journal.create(kind,key,execute,verify=verify if request else None,request=request)

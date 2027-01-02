@@ -229,10 +229,10 @@ class Anytype:
             data = local_get(self.port, '/v2/spaces',
                              headers={'Authorization': f'Bearer {self.key}'} if self.key else None)
             unwrap_list(data, 'spaces')
-            return {'state': 'ok' if self.key else 'needs_auth', 'detail': 'API connectée, accès autorisé.' if self.key else 'API key required.'}
+            return {'state': 'ok' if self.key else 'needs_auth', 'detail': 'API connected, access granted.' if self.key else 'API key required.'}
         except APIError as e:
             if e.status == 401:
-                return {'state': 'needs_auth', 'detail': 'Anytype est ouvert mais demande une autorisation.'}
+                return {'state': 'needs_auth', 'detail': 'Anytype is open but asks for authorization.'}
             if e.status == 403:
                 return {'state': 'needs_auth', 'detail': 'Access denied: check Anytype permissions.'}
             return {'state': 'error', 'detail': str(e)}
@@ -963,7 +963,7 @@ def create_object(api: Anytwo, sid, name, collections, emoji=None, icon_warnings
         if base['type'] == 'page' or exc.status not in (400, 404, 422):
             raise
         if icon_warnings is not None:
-            icon_warnings.append('Type « ' + base['type'] + ' » refusé par Anytwo : objet créé en page')
+            icon_warnings.append('Type “' + base['type'] + '” rejected by Anytwo: object created as a page')
         return send({**base, 'type': 'page'})
 
 
