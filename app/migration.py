@@ -1047,8 +1047,10 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
             if block.get('failed'):
                 lines.append(notice('notice.views'))
         elif typ == 'dataview':
+            reason=str(block.get('unsupported_reason') or '').strip()
             issues.add('Embedded collection / view not reproduced')
-            lines.append(notice('notice.collection_view'))
+            lines.append(notice('notice.collection_view_reason',reason=reason) if reason
+                         else notice('notice.collection_view'))
         elif typ == 'table':
             markup=rich_table(block,issues,mapping,sid,names,files_allowed,file_import) if rich_mode else None
             if markup:
@@ -1241,6 +1243,7 @@ class Engine(ResumeSupport):
         self.dest_sid = None
         self.col_cache={}; self.prop_cache={}; self.upload_cache={}; self.mapping={}; self.property_owner={}
         self.source_file_metadata_cache={}
+        self._option_names={}
         self.source_file_dimensions={}
         self.link_file_types={}
         self.file_libraries={}
@@ -2111,6 +2114,54 @@ class Engine(ResumeSupport):
         return self.prop_cache[key]
 
 
+    def option_name(self, option_id):
+        """The name the source gives an option read as a raw id.
+
+        A select value comes back as an option id from the detailed read.
+        The vocabulary lists option names without ids, so nothing in it can
+        match: only the option object itself names it. Empty when the source
+        cannot name it — the caller drops the value rather than invent one.
+        """
+        cached = self._option_names.get(option_id)
+        if cached is not None:
+            return cached
+        name = ''
+        try:
+            doc = self.source.object_detail(self.sid, option_id)
+        except (APIError, ValueError, TypeError, KeyError):
+            doc = None
+        if isinstance(doc, dict):
+            row = doc.get('object') if isinstance(doc.get('object'), dict) else doc
+            candidate = row.get('name')
+            if not candidate and isinstance(row.get('properties'), dict):
+                candidate = (row['properties'] or {}).get('name')
+            if isinstance(candidate, dict):
+                candidate = candidate.get('text') or candidate.get('value')
+            candidate = str(candidate or '').strip()
+            if candidate and not opaque_identifier(candidate):
+                name = candidate
+        self._option_names[option_id] = name
+        return name
+
+
+    def option_values(self, value, label, issues):
+        """Tag values named by the source, with the unnamed ones dropped."""
+        values = value if isinstance(value, list) else [value]
+        named = []
+        for item in values:
+            if not isinstance(item, str) or not opaque_identifier(item):
+                named.append(item)
+                continue
+            resolved = self.option_name(item)
+            if resolved:
+                named.append(resolved)
+            else:
+                issues.add(f'Option of \u201c{label}\u201d that the source does not name ignored')
+        if not isinstance(value, list):
+            return named[0] if named else ''
+        return named
+
+
     def inline_scope(self, source_id, block, source_ids, converter, issues):
         # A view is not a supertag. Reuse the actual source collection/type;
         # never manufacture one collection for each inline block.
@@ -2364,6 +2415,9 @@ class Engine(ResumeSupport):
             except (UnsupportedView,APIError,TypeError,ValueError,KeyError) as exc:
                 issues.add('View not converted: '+str(exc))
                 report['error']=str(exc)
+                # The body notice is written after this attempt, never before:
+                # it carries the reason so the page says why, not just that.
+                block['unsupported_reason']=str(exc)
             self.view_reports.append(report)
         if self.journal and collection_owner and self.view_hosts.get(target_id):
             self.journal.put('collection-views',source_id,self.view_state(self.view_hosts[target_id]))
@@ -2868,6 +2922,15 @@ class Engine(ResumeSupport):
                 meta={**meta, **declared}
                 fmt=str(meta.get('format') or fmt).casefold()
                 label=str(meta.get('name') or name)
+                if fmt in ('select','multi_select'):
+                    # The detailed read answers a tag with the id of its option,
+                    # never its name, and the options route of the source names
+                    # options without ever giving their ids. Resolve the id
+                    # against the source before it mints a tag called
+                    # `bafyrei…` that the object never showed.
+                    value=self.option_values(value,label,r['issues'])
+                    if value in (None,[],''):
+                        continue
                 if fmt == 'files':
                     values=value if isinstance(value,list) else [value]
                     preview=[]
