@@ -20,6 +20,7 @@ TEXTS = {
     'notice.secondary_views': 'Warning: some secondary views were not converted.',
     'notice.views': 'Warning: some views were not converted; the source definition is kept in the report.',
     'notice.collection_view': 'Warning: inline collection or view not imported.',
+    'notice.collection_view_reason': 'Warning: inline collection or view not imported: {reason}',
     'notice.table_complex': 'Warning: complex table not imported.',
     'notice.embed': 'Warning: embedded content not imported.',
     'notice.block_unsupported': 'Warning: unsupported block (“{type}”).',
