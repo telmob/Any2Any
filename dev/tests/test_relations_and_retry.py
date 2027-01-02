@@ -2,7 +2,6 @@
 import unittest
 from unittest.mock import Mock, patch
 
-import anytwo_backend
 import api_clients
 from api_clients import APIError
 from migration import Engine, internal_record_property
@@ -120,8 +119,8 @@ class LocalRetryTests(unittest.TestCase):
             seen.append(kw.get('retry_writes'))
             return {}
 
-        with patch('anytwo_backend.target_write', side_effect=write):
-            anytwo_backend.set_markdown(Mock(port=1), 'd', 'o', '# Hi')
+        with patch('api_clients.target_write', side_effect=write):
+            api_clients.set_markdown(Mock(port=1), 'd', 'o', '# Hi')
         self.assertEqual(seen, [True])
 
 
