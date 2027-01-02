@@ -187,6 +187,13 @@ INTERNAL_RECORD_PROPERTIES = frozenset({
     'space_dashboard_id', 'widgets', 'icon_image', 'icon_emoji',
     'file_ext', 'file_mime_type', 'last_used_date', 'source_filepath',
     'old_anytype_id',
+    # Settings of the record, carried in the same map and measured in the
+    # destination of the last import: `discussion_id` arrived as a choice
+    # column on Página holding the identifier of the chat of the page, and
+    # `is_favorite` as a checkbox beside it. The star of an object is read
+    # from the source on its own route and written into the account list,
+    # so the checkbox was junk next to the real columns.
+    'discussion_id', 'is_favorite', 'chat_id', 'has_chat',
 })
 # Anytype template internals that carry record settings rather than user values.
 TEMPLATE_SETTING_KEYS = frozenset({'default_template_id', 'default_type_id', 'default_view_type'})
@@ -1947,27 +1954,78 @@ class Engine(ResumeSupport):
             self.report['lifted_titles'] = lifted
         return lifted
 
+    def relation_target(self, source_key, source_name=''):
+        """The destination handle a relation column is allowed to point at.
+
+        Measured against the destination: a restriction names its targets
+        by xKey, never by identifier — the native `parent` of the Tasks app
+        holds `['project','area']` and the `folder` of a bookmark holds
+        `['bookmark_folder']`. The import wrote the identifier of the twin
+        collection instead, which the client resolves to nothing, and since
+        the columns moved onto the type it wrote nothing at all: “Área”,
+        “Projeto”, “Objetivo” and “Responsáveis” all arrived unrestricted.
+        The mirrored type comes first, because the imported objects carry
+        it; the collection of the type is the fallback for a source type
+        imported as pages.
+        """
+        key = str(source_key or '')
+        row = self.mirror_row(key)
+        xkey = str(row.get('xkey') or '')
+        if not xkey and row.get('id'):
+            xkey = self.destination_type_xkey(str(row['id']))
+        if xkey:
+            return xkey
+        cid = self.col_cache.get('type:' + key)
+        return self.destination_collection_xkey(cid) if cid else ''
+
+    def destination_type_xkey(self, handle):
+        """xKey of a destination type read once, identifier as the fallback."""
+        cache = getattr(self, '_type_xkeys', None)
+        if cache is None:
+            self._type_xkeys = cache = {}
+        if handle not in cache:
+            try:
+                from anytwo_backend import type_record
+                record = type_record(self.target, self.dest_sid, handle)
+            except (APIError, TypeError, ValueError, KeyError):
+                record = {}
+            cache[handle] = str(record.get('xKey') or record.get('x_key') or '')
+        return cache[handle]
+
+    def destination_collection_xkey(self, cid):
+        """xKey of a destination collection read once, empty when unreadable."""
+        cache = getattr(self, '_collection_xkeys', None)
+        if cache is None:
+            self._collection_xkeys = cache = {}
+        if cid not in cache:
+            try:
+                from anytwo_backend import collection_record
+                record = collection_record(self.target, self.dest_sid, cid)
+            except (APIError, TypeError, ValueError, KeyError):
+                record = {}
+            cache[cid] = str(record.get('xKey') or record.get('x_key') or '')
+        return cache[cid]
+
     def property(self, cid, name, fmt, value, issues, metadata, override=None, source_key=None):
         kind, form = override if override else column_shape(fmt, value, issues)[:2]
         meta=metadata.get(name.casefold(), {})
         saved=json.loads((form.get('any2any') or {}).get('sourceSettings') or '{}')
         restrictions=saved.get('object_types') or []
         if restrictions and fmt=='objects':
-            targets=[]
+            targets=[];missing=[]
             for source_type in restrictions:
                 restricted_key=str(source_type).removeprefix('type-').removeprefix('ot-')
                 typ=next((t for t in self.inv['types'] if restricted_key in (t['key'],t.get('id'),t['name'])),None)
-                target_id=self.col_cache.get('type:'+(typ['key'] if typ else restricted_key))
-                if not target_id:break
-                targets.append(target_id)
-            if len(targets)==len(restrictions):form={**form,'relation':{'targetTypes':targets}}
-            else:
-                missing=[]
-                for source_type in restrictions:
-                    key=str(source_type).removeprefix('type-').removeprefix('ot-')
-                    typ=next((t for t in self.inv['types'] if key in (t['key'],t.get('id'),t['name'])),{})
-                    if not self.col_cache.get('type:'+(typ.get('key') or key)):missing.append(typ.get('name') or str(source_type))
-                issues.add('Relation restriction not reproduced for “'+name+'”: types without a destination collection: '+', '.join(missing))
+                handle=self.relation_target(typ['key'] if typ else restricted_key,
+                                            (typ or {}).get('name') or restricted_key)
+                if handle and handle not in targets:targets.append(handle)
+                elif not handle:missing.append((typ or {}).get('name') or str(source_type))
+            if targets:form={**form,'relation':{'targetTypes':targets}}
+            if missing:
+                issues.add(('Relation restriction partly reproduced for “' if targets else
+                            'Relation restriction not reproduced for “')+name
+                           +'”: source types with neither a destination type nor a collection: '
+                           +', '.join(missing))
         form=enrich_descriptor({**meta, 'name':name, 'format':fmt}, form, issues)
         key=(cid,name.casefold(),kind,form.get('type') if isinstance(form,dict) else None,source_key)
         if key in self.prop_cache: return self.prop_cache[key]
@@ -2096,7 +2154,19 @@ class Engine(ResumeSupport):
                 identities={str(spec.get('internal_key') or spec.get('key') or spec.get('id') or name).casefold()
                             for _,spec,_ in candidates}
                 if len(identities)>1:
-                    raise UnsupportedView('Distinct source properties with the same name: '+name)
+                    # A view names its property by key. When that key is
+                    # known, the bindings of the namesake source property
+                    # are not candidates at all, and the view is built
+                    # instead of being dropped as ambiguous — two views of
+                    # the last import died on a second “prioridade”.
+                    wanted=str(source_spec.get('internal_key') or source_spec.get('key') or source_spec.get('id') or '').casefold()
+                    narrowed=[candidate for candidate in candidates
+                              if str(candidate[1].get('internal_key') or candidate[1].get('key')
+                                     or candidate[1].get('id') or '').casefold()==wanted] if wanted else []
+                    if not narrowed:
+                        raise UnsupportedView('Distinct source properties with the same name: '+name)
+                    candidates=narrowed
+                    identities={wanted}
                 # One source property can be carried by several destination type
                 # collections. They are storage locations, not distinct columns.
                 preferred=next((c for c in candidates if c[0].split('.')[0]==scope),candidates[0])
