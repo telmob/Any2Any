@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.10 — 2027-01-02 — A tag the source never showed
+
+- **A select read as a raw option id is named again.** The detailed read answers a tag with the id of its option and the options route of the source gives names without ids, so the vocabulary could never match: the id was minted as an option and the object wore a tag called `bafyrei…`. The import now asks the source for the option object and uses its name; an option the source cannot name is dropped and reported, never invented.
+- **The inline-view notice says why.** The notice is written while the body is rendered, after the conversion has been tried — it was never a prediction. It now carries the reason, and an Anytype set built on a relation (`type` above all) is named as such instead of "composite".
+
 ## 0.12.9 — 2027-01-02 — Every mini-app collection wears its glyph
 
 - **Projects, Areas and Bookmark folders are dressed too.** The import installs the mini apps itself and they arrive with no icon; dressing only the collections the import *filled* left the sidebar half arranged, since an import that recreates the source type `Projeto` files nothing in Projects. An icon already there is still never replaced.
