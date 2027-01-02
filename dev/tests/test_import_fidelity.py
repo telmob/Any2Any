@@ -38,7 +38,7 @@ class BookmarkBacklinkTests(unittest.TestCase):
                              False, lambda *_: None, issues)
         self.assertIn('[Pasteis de nata](any://o/space-1/dst-bookmark)', text)
         self.assertNotIn('https://manteigaria.com', text)
-        self.assertNotIn('Bookmark enrichi non reproduit', issues)
+        self.assertNotIn('Enriched bookmark not reproduced', issues)
 
     def test_bookmark_block_still_falls_back_to_the_web_url(self):
         """Object outside the import perimeter: the external link stays, flagged."""
@@ -49,7 +49,7 @@ class BookmarkBacklinkTests(unittest.TestCase):
                              {'src-bookmark': 'Pasteis de nata'},
                              False, lambda *_: None, issues)
         self.assertIn('[Pasteis de nata](https://manteigaria.com/)', text)
-        self.assertIn('Bookmark enrichi non reproduit', issues)
+        self.assertIn('Enriched bookmark not reproduced', issues)
 
     def test_bookmark_reference_is_read_from_every_known_shape(self):
         self.assertEqual(bookmark_block_ref({'object_id': 'a'}), 'a')
