@@ -24,7 +24,7 @@ import re
 import unicodedata
 
 import target_contract
-from anytwo_backend import (APIError, _segment, list_columns, local_get,
+from anytwo_backend import (APIError, _segment, dress_type, list_columns, local_get,
                             target_write, unwrap_list)
 
 # Un type listé doit porter une icône, et l'icône d'un type est un glyphe
@@ -409,6 +409,26 @@ class TypeMirror:
             return {'id': handle, 'xkey': handle, 'name': CORE_HANDLES[handle]}
         return None
 
+    def dress(self, row, key, label, layout=''):
+        """An adopted or reused type without an icon gets its glyph.
+
+        Nothing else of such a type is touched. A blank icon is not a
+        choice the destination made: Task, Bookmark and Profile arrive
+        from the mini apps with none, and a type picker full of empty
+        squares is what the user sees after an import that adopted them.
+        """
+        handle = str(row.get('id') or row.get('xkey') or '')
+        if not handle or row.get('created'):
+            return row
+        glyph = glyph_for(key, label, layout)
+        try:
+            if dress_type(self.api, self.sid, handle, icon_cid(glyph)):
+                row['glyph'] = glyph
+                row['dressed'] = True
+        except (APIError, TypeError, ValueError, KeyError) as exc:
+            self.warn('Icon not added to the type “' + str(label) + '”: ' + str(exc))
+        return row
+
     def ensure(self, key, name='', *, layout='', emoji=''):
         """The destination type for a source type key, or None.
 
@@ -450,6 +470,7 @@ class TypeMirror:
             # homonyme retrouvé par son nom reste une réutilisation ordinaire.
             row = {**found, 'created': False, 'source_key': key, 'emoji': emoji,
                    'adopted': adopted}
+            self.dress(row, key, label, layout)
         else:
             glyph = glyph_for(key, label, layout)
             try:
