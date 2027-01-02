@@ -135,7 +135,7 @@ def item_name(row):
         name = row.get('name')
     if isinstance(name, dict):
         name = name.get('text') or name.get('value')
-    return str(name or row.get('snippet') or '(Sans titre)')
+    return str(name or row.get('snippet') or '(Untitled)')
 
 
 def type_key(obj):
