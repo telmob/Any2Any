@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.6 — 2027-01-02 — Icons on adopted types and app collections, a template where there was none
+
+- **An adopted type without an icon gets the glyph of the source type it hosts.** Task, Bookmark and Profile arrive from the mini apps with none; an icon already there is never replaced, and nothing else of an adopted type is touched.
+- **A collection the import fills is dressed the same way**: Projects, People, Organisations, Contact, Areas and Bookmark folders wear their own glyph, other collections the glyph of their type.
+- **A blank template is minted for an adopted type that has no default template**, so the creation button offers the columns the import has just filled.
+- **The files without an object say why**: the report counts the objects that did not finish, whose files have no owner to go back into yet, and says that resuming the import puts them back.
+
 ## 0.12.5 — 2027-01-02 — No property screen, English log, bookmark titles as links
 
 - **The property matching screen is gone.** Its choices are decided by the import, with the default the dialog showed: a destination property is reused when it is the only candidate and nothing else competes for it, and created otherwise.
