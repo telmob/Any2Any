@@ -154,5 +154,18 @@ class RelationWidthTests(unittest.TestCase):
         self.assertEqual(owner_path('c1'), ('collections', 'c1'))
 
 
+class BookmarkTitleUrlTests(unittest.TestCase):
+    def test_a_url_kept_in_the_title_becomes_the_link(self):
+        from migration import url_in_text
+        self.assertEqual(url_in_text('"https://numpy.org/doc/stable/index.html"'),
+                         'https://numpy.org/doc/stable/index.html')
+        self.assertEqual(url_in_text(' http://example.com '), 'http://example.com')
+
+    def test_a_real_title_is_not_read_as_a_link(self):
+        from migration import url_in_text
+        for name in ('Notes on numpy', 'https://a.example.com and more', '', None):
+            self.assertIsNone(url_in_text(name))
+
+
 if __name__ == '__main__':
     unittest.main()
