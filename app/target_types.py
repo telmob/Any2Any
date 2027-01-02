@@ -24,8 +24,8 @@ import re
 import unicodedata
 
 import target_contract
-from anytwo_backend import (APIError, _segment, dress_type, list_columns, local_get,
-                            target_write, unwrap_list)
+from anytwo_backend import (APIError, _segment, declare_type_body, dress_type,
+                            list_columns, local_get, target_write, unwrap_list)
 
 # Un type listé doit porter une icône, et l'icône d'un type est un glyphe
 # Lucide — jamais un emoji : le sélecteur de types du client n'en affiche
@@ -328,9 +328,29 @@ class TypeMirror:
         identifier = str(answer.get('typeId') or answer.get('id') or answer.get('type_id') or '')
         if not identifier:
             raise APIError('Type creation: ID missing from the response.')
+        self.give_body(identifier, name)
         return {'id': identifier,
                 'xkey': str(answer.get('xKey') or answer.get('x_key') or xkey),
                 'name': name, 'created': True, 'glyph': glyph}
+
+    def give_body(self, handle, label):
+        """A type created here must be able to hold the page of its objects.
+
+        Measured against the destination: the types route creates a type
+        that declares no dataset, and every markdown write on one of its
+        objects comes back `dataset.not_declared` — the imported note keeps
+        its columns and loses its whole text. The body part is added once,
+        right after creation. A destination that refuses it does not cost
+        the type: the report says which types cannot hold a page.
+        """
+        try:
+            if declare_type_body(self.api, self.sid, handle):
+                return True
+            self.warn('Type “' + str(label) + '” created without a body part: its '
+                      'objects cannot hold the content of the page')
+        except (APIError, TypeError, ValueError, KeyError) as exc:
+            self.warn('Body part not added to the type “' + str(label) + '”: ' + str(exc))
+        return False
 
     def create(self, key, name, glyph):
         """Essaye chaque xKey libre, et le type sans icône si elle est refusée.
