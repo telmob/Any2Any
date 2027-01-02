@@ -113,7 +113,7 @@ class Templates:
             try:
                 rows = read(engine.sid)
             except APIError as exc:
-                self.warnings.add('Templates source non lus : '+str(exc))
+                self.warnings.add('Source templates not read: '+str(exc))
         for oid, doc in list(docs.items()):
             if is_template(doc):
                 self.rows[oid] = {'id':oid, 'template_for':self.type_key(doc.get('template_for'))}
