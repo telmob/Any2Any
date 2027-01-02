@@ -975,7 +975,7 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
                     issues.add(f'File unavailable: {name} ({e})')
                     lines.append(notice('notice.file_skipped',name=name)+'.')
             else:
-                issues.add('Files not imported'+(' (option disabled)' if not files_allowed else ' (identifiant absent)'))
+                issues.add('Files not imported'+(' (option disabled)' if not files_allowed else ' (no identifier)'))
                 lines.append(notice('notice.file_skipped',name=name)+'.')
         elif typ == 'link':
             oid = str(block.get('object_id') or '')
@@ -995,7 +995,7 @@ def render_blocks(doc, mapping, sid, names, files_allowed, file_import, issues, 
             if uri:
                 lines.append(titled_link(names.get(str(ref)) or title or url or ref, uri))
             else:
-                issues.add('Bookmark enrichi non reproduit')
+                issues.add('Enriched bookmark not reproduced')
                 lines.append(titled_link(title,url) if url else notice('notice.bookmark_no_url'))
         elif typ in ('table_of_contents','tableOfContents'):
             issues.add('Table of contents not reproduced')
