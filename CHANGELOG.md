@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.4 — 2027-01-01 — Bookmark URLs, icons on collections and templates
+
+- **Bookmarks keep their URL.** The URL of a native bookmark was written naming the owner by xKey (`bookmark`) and the column by key (`url`), and the destination names both by identifier: every bookmark was refused with `dataset.not_declared` and arrived without a link. Owner and column are now read from the adopted bookmark type.
+- **Collections are born with an icon.** The glyph of their type, or the library glyph for a collection mirroring one from Anytype; a source emoji still replaces it, since the destination stores both in the same field.
+- **Templates wear the glyph of their type** when the source template carries no emoji.
+- **Options of a type column follow their owner.** They travelled the collections route and came back `collection not found`, losing tags on the objects that brought new values.
+- **Relations hold several values.** A column minted from an object with one value refused every later object with two; a single-valued column is widened when an object actually holds several.
+- An icon refused by the destination never costs the collection or the template it was meant for.
+
 ## 0.12.3 — 2027-01-01 — Import start fix, Bookmarks app, apps shown automatically
 
 - **The import no longer stops before it starts.** Keeping one template per type dropped the extra Anytype templates from the object list but left them among the documents read. The next pass looked one of them up and the whole import stopped on a bare `KeyError` with an object id, before any space, template or object was created. Dropped templates now leave both lists.
