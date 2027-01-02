@@ -2,7 +2,8 @@
 from copy import deepcopy
 
 from anytwo_backend import (APIError, add_membership, list_columns, set_column_value,
-                            set_default_template, set_type_default_template)
+                            set_default_template, set_type_default_template,
+                            type_default_template)
 from source_views import source_value, MISSING
 from target_types import decisions_from, effective_mode
 
@@ -248,6 +249,26 @@ class Templates:
                     except (APIError, KeyError, TypeError, ValueError) as exc:
                         result['errors'].append('Template property not reproduced: '+str(exc))
 
+    def adopted_without_template(self, key, type_key):
+        """True when an adopted type opens on no template at all.
+
+        A type the destination already had keeps its own templates, and
+        the import adds none next to them. Measured on the mini apps,
+        though, Task, Bookmark and Profile arrive with none: the creation
+        button then offers nothing, and a new object is born without the
+        columns this import has just filled. Only that empty case is
+        filled, and only once.
+        """
+        engine = self.engine
+        handle = mirrored_handle(engine, key) or str(type_key or '')
+        if not handle:
+            return False
+        try:
+            return not type_default_template(engine.target, engine.dest_sid, handle)
+        except (APIError, TypeError, ValueError, KeyError) as exc:
+            self.warnings.add('Templates of the adopted type not read: ' + str(exc))
+            return False
+
     def mint_missing(self, entries, docs):
         """Create a blank template for an imported type that has none.
 
@@ -285,7 +306,9 @@ class Templates:
             # n'en ajoute un que là où une collection en réclame un.
             # One template per type the import creates: an adopted type keeps
             # its own, and a type imported as pages gets none.
-            if row.get('adopted') or type_key == 'page':
+            if type_key == 'page':
+                continue
+            if row.get('adopted') and not self.adopted_without_template(key, type_key):
                 continue
             source_id = 'any2any:blank-template:' + key
             notes = []
@@ -337,7 +360,9 @@ class Templates:
             name = str(engine.type_names.get(key) or key)
             type_key = mirrored_type(engine, key, name)
             row = mirrored_row(engine, key)
-            if type_key == 'page' or row.get('adopted'):
+            if type_key == 'page':
+                continue
+            if row.get('adopted') and not self.adopted_without_template(key, type_key):
                 continue
             name = str(row.get('name') or name)
             source_id = 'any2any:blank-template:' + key
