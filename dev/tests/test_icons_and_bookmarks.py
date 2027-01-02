@@ -260,5 +260,43 @@ class AdoptedTypeTemplateTests(unittest.TestCase):
         self.assertTrue(any('adopted type' in note for note in rows.warnings))
 
 
+class AppCollectionIconTests(unittest.TestCase):
+    """Every mini-app collection, not only the ones the import fills."""
+
+    def engine(self, collections):
+        engine = Engine.__new__(Engine)
+        engine.plan = {}
+        engine.target = Mock(port=1)
+        engine.dest_sid = 'd'
+        engine.general_warnings = set()
+        engine.app_collections = collections
+        return engine
+
+    def test_a_collection_the_import_never_fills_is_dressed_too(self):
+        # An import that recreates the source type Projeto files nothing in
+        # Projects: the square stayed empty while People and Organisations,
+        # which the import did fill, wore their glyph.
+        engine = self.engine({'project': {'id': 'c-proj', 'name': 'Projects'},
+                              'person': {'id': 'c-peo', 'name': 'People'}})
+        seen = []
+        with patch('migration.dress_collection',
+                   side_effect=lambda api, sid, cid, icon: seen.append((cid, icon)) or True):
+            dressed = Engine.dress_app_collections(engine)
+        self.assertEqual(sorted(seen), [('c-peo', icon_cid('users')),
+                                        ('c-proj', icon_cid('folder-kanban'))])
+        self.assertEqual(sorted(dressed), ['People', 'Projects'])
+
+    def test_an_absent_app_collection_is_skipped(self):
+        engine = self.engine({})
+        with patch('migration.dress_collection', side_effect=AssertionError):
+            self.assertEqual(Engine.dress_app_collections(engine), [])
+
+    def test_the_option_switches_the_whole_pass_off(self):
+        engine = self.engine({'person': {'id': 'c-peo'}})
+        engine.plan = {'collection_icons': False}
+        with patch('migration.dress_collection', side_effect=AssertionError):
+            self.assertEqual(Engine.dress_app_collections(engine), [])
+
+
 if __name__ == '__main__':
     unittest.main()

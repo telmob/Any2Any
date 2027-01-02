@@ -1643,6 +1643,33 @@ class Engine(ResumeSupport):
             glyph=glyph_for(text, label, str(self.type_layouts.get(text) or ''))
         return icon_cid(glyph) if glyph else ''
 
+    def dress_app_collections(self):
+        """Give every mini-app collection of the destination its own glyph.
+
+        The import sets the apps up itself, and they install Projects,
+        Areas, People, Organisations, Contact and Bookmark folders with no
+        icon at all. Dressing only the ones the import fills left the
+        sidebar half arranged: an import that recreates the source type
+        Projeto never files anything in Projects, so that square stayed
+        empty while People and Organisations were dressed. An icon the
+        space already carries is never replaced.
+        """
+        if not self.plan.get('collection_icons', True):
+            return []
+        dressed = []
+        for xkey, glyph in sorted(APP_COLLECTION_GLYPHS.items()):
+            row = (self.app_collections or {}).get(xkey) or {}
+            cid = str(row.get('id') or '')
+            if not cid:
+                continue
+            try:
+                if dress_collection(self.target, self.dest_sid, cid, icon_cid(glyph)):
+                    dressed.append(str(row.get('name') or xkey))
+            except (APIError, TypeError, ValueError, KeyError) as exc:
+                self.general_warnings.add('Icon not added to the collection “' + str(xkey)
+                                          + '”: ' + str(exc))
+        return dressed
+
     def dress_existing_collection(self, cid, key, name):
         """A destination collection the import fills, but without an icon.
 
@@ -2590,6 +2617,9 @@ class Engine(ResumeSupport):
                 yield self.emit('message',message='! '+note)
         try: self.app_collections=app_collection_ids(self.target,self.dest_sid)
         except (APIError, OSError, ValueError): self.app_collections={}
+        dressed=self.dress_app_collections()
+        if dressed:
+            yield self.emit('message',message='Icon given to the collections of the mini apps: '+', '.join(dressed)+'.')
         # Le miroir de types est interrogé avant la première création : chaque
         # objet doit naître avec son type, pas en page filiée à une collection.
         self.types=TypeMirror(self.target,self.dest_sid,create_once=self.create_once,

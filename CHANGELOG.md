@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.9 — 2027-01-02 — Every mini-app collection wears its glyph
+
+- **Projects, Areas and Bookmark folders are dressed too.** The import installs the mini apps itself and they arrive with no icon; dressing only the collections the import *filled* left the sidebar half arranged, since an import that recreates the source type `Projeto` files nothing in Projects. An icon already there is still never replaced.
+
 ## 0.12.8 — 2027-01-02 — One template per destination type, and an import that reaches its views
 
 - **One template per destination type.** Contato, Empresa and Humano all land on the single `Profile` of the Contacts app, and the import minted a blank template for each of them: three templates named “Profile”, in three different collections, behind one creation button. The source type that IS the destination type speaks for the group — Humano on Profile, not Empresa — and the report names the types that share it.
