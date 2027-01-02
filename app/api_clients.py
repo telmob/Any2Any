@@ -9,6 +9,7 @@ import json
 import re
 import socket
 import threading
+import time
 from contextlib import contextmanager
 import subprocess
 import urllib.error
@@ -75,8 +76,51 @@ def check_io():
         check()
 
 
+# A local engine that answers nothing once usually answers the next request:
+# the client was busy with a save, a sync or a compaction. Giving up on the
+# first silence cost one import 972 objects, so a read is asked again, and so
+# is a write the call provably never delivered.
+LOCAL_ATTEMPTS = 3
+LOCAL_RETRY_PAUSE = 0.6
+IDEMPOTENT_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
+
+
+def retry_reason(exc, method, *, retry_writes=False):
+    """Why this failure may be asked again, or an empty string.
+
+    A refused connection carried no request: the outcome is known and the
+    call can be repeated whatever its method. A deadline without an answer
+    is only repeatable for a read, since a write may well have been applied
+    on the other side — unless the caller states that repeating it writes
+    the same thing twice for the same result.
+    """
+    if getattr(exc, 'status', 0):
+        return ''
+    if getattr(exc, 'not_sent', False):
+        return 'no connection'
+    if str(method).upper() in IDEMPOTENT_METHODS or retry_writes:
+        return 'no answer'
+    return ''
+
+
 def local_get(port: int, path: str, *, method='GET', body: dict | None = None,
-              headers: dict | None = None, timeout=3.0) -> Any:
+              headers: dict | None = None, timeout=3.0, attempts=None,
+              retry_writes=False) -> Any:
+    """One call to a local engine, asked again when the silence allows it."""
+    budget = max(1, int(attempts if attempts is not None else LOCAL_ATTEMPTS))
+    for attempt in range(1, budget + 1):
+        try:
+            return local_once(port, path, method=method, body=body,
+                              headers=headers, timeout=timeout)
+        except APIError as exc:
+            if attempt >= budget or not retry_reason(exc, method, retry_writes=retry_writes):
+                raise
+            check_io()
+            time.sleep(LOCAL_RETRY_PAUSE * attempt)
+
+
+def local_once(port: int, path: str, *, method='GET', body: dict | None = None,
+               headers: dict | None = None, timeout=3.0) -> Any:
     check_io()
     if not (1 <= int(port) <= 65535):
         raise APIError('Port invalide.')
@@ -675,7 +719,7 @@ class Anytwo:
     port: int
 
     def spaces(self):
-        data = local_get(self.port, '/v1/spaces', timeout=3)
+        data = local_get(self.port, '/v1/spaces', timeout=3, attempts=1)
         rows = unwrap_list(data, 'spaces')
         return sort_named([{'id': item_id(x), 'name': item_name(x)} for x in rows
                            if item_id(x) and str(x.get('status') or 'active').lower() not in ('deleted','deleting','removed','left','archived')
@@ -728,7 +772,8 @@ def probe_anytwo(port: int) -> dict:
         # A few preview builds expose /v1/spaces without /v1/health.
         health = None
         try:
-            health = local_get(port, '/v1/health', timeout=1.8)
+            # A port probe answers once or not at all: no second chance here.
+            health = local_get(port, '/v1/health', timeout=1.8, attempts=1)
         except APIError as exc:
             if exc.status not in (404, 405):
                 raise
@@ -895,8 +940,15 @@ def owner_path(owner):
     return 'collections', _segment(text)
 
 
-def target_write(api: Anytwo, path, body, *, method='POST', timeout=25):
-    return local_get(api.port, f'/v1{path}', method=method, body=body, timeout=timeout)
+def target_write(api: Anytwo, path, body, *, method='POST', timeout=25, retry_writes=False):
+    """One write to the destination.
+
+    `retry_writes` belongs to the caller: it states that sending the same
+    request twice leaves the space in the same state, so a deadline without
+    an answer may be asked again instead of costing the object.
+    """
+    return local_get(api.port, f'/v1{path}', method=method, body=body, timeout=timeout,
+                     retry_writes=retry_writes)
 
 
 def create_space(api: Anytwo, name):
@@ -991,8 +1043,9 @@ def add_column(api: Anytwo, sid, cid, name, xkey, kind, fmt=None):
 
 def set_column_value(api: Anytwo, sid, oid, cid, prop_id, value):
     _, owner = owner_path(cid)
+    # Setting one column to the same value twice is one outcome.
     target_write(api, f'/spaces/{_segment(sid)}/properties/{_segment(oid)}/set/{owner}',
-                 {'patch': {prop_id: value}})
+                 {'patch': {prop_id: value}}, retry_writes=True)
 
 
 def delete_column(api: Anytwo, sid, cid, prop_id):
@@ -1003,8 +1056,9 @@ def delete_column(api: Anytwo, sid, cid, prop_id):
 
 
 def set_markdown(api: Anytwo, sid, oid, content):
+    # Replacing the whole body with the same markdown twice is one outcome.
     return target_write(api, f'/spaces/{_segment(sid)}/objects/{_segment(oid)}/editor/editor_blocks/markdown',
-                        {'content': content}, method='PUT', timeout=35)
+                        {'content': content}, method='PUT', timeout=35, retry_writes=True)
 
 
 def append_markdown(api: Anytwo, sid, oid, content):
